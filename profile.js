@@ -44,6 +44,30 @@
     --river:#257de0; --rise:#f47230; --land:#d8cfbf;
     --grid:#e6e4df; --t2:#666; }
   #wgp.open { display:flex; }
+  #wgp .wgp-nav { display:inline-flex; align-items:center; gap:2px; }
+  #wgp .wgp-nav button { border:1px solid #ccc; background:#fff; border-radius:3px; padding:2px 7px; font-size:11px; cursor:pointer; color:#333; }
+  #wgp .wgp-nav button:disabled { color:#bbb; cursor:default; }
+  #wgp .wgp-nav #wgp-pos { min-width:54px; text-align:center; color:var(--t2); font-size:11px; }
+  #wgp-rl-open { position:absolute; left:8px; top:170px; z-index:2990; border:1px solid #bbb; background:#fff; border-radius:4px;
+    padding:5px 9px; font:600 12px 'Segoe UI',Tahoma,sans-serif; cursor:pointer; box-shadow:0 1px 4px rgba(0,0,0,.2); }
+  #wgp-rl { position:absolute; left:8px; top:170px; width:360px; z-index:2995; background:#fff; border:1px solid #ccc; border-radius:4px;
+    box-shadow:0 2px 10px rgba(0,0,0,.2); display:none; flex-direction:column; font:12px 'Segoe UI',Tahoma,Geneva,Verdana,sans-serif; color:#191919; }
+  #wgp-rl.open { display:flex; }
+  #wgp-rl .hd { display:flex; align-items:center; gap:8px; padding:6px 8px; border-bottom:1px solid #eee; }
+  #wgp-rl .hd b { font-size:13px; } #wgp-rl .hd .sp { flex:1; }
+  #wgp-rl .hd button { border:0; background:none; font-size:14px; cursor:pointer; color:#888; }
+  #wgp-rl .ctl { display:flex; flex-wrap:wrap; gap:6px; padding:6px 8px; border-bottom:1px solid #eee; }
+  #wgp-rl .ctl input { flex:1 1 100%; box-sizing:border-box; padding:4px 6px; border:1px solid #ccc; border-radius:3px; font-size:12px; }
+  #wgp-rl .ctl select { font-size:11px; padding:2px; border:1px solid #ccc; border-radius:3px; max-width:118px; }
+  #wgp-rl .rows { overflow:auto; min-height:60px; }
+  #wgp-rl .row { display:grid; grid-template-columns:1fr auto auto; gap:2px 8px; padding:5px 8px; border-bottom:1px solid #f2f2f2; cursor:pointer; }
+  #wgp-rl .row:hover { background:#f5f8fc; }
+  #wgp-rl .row.cur { background:#e6effa; box-shadow:inset 3px 0 0 #257de0; }
+  #wgp-rl .row .nm { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #wgp-rl .row .rg { grid-column:1; color:#777; font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #wgp-rl .row .km { color:#555; text-align:right; } #wgp-rl .row .dm { color:#999; font-size:10px; text-align:right; }
+  #wgp-rl .row .pk { grid-row:1 / span 2; grid-column:3; align-self:center; color:#1e6b40; font-weight:700; min-width:26px; text-align:right; }
+  #wgp-rl .foot { padding:5px 8px; color:#777; font-size:11px; border-top:1px solid #eee; }
   #wgp header { display:flex; align-items:center; gap:14px; padding:6px 12px; border-bottom:1px solid #eee; font-size:12px; flex-wrap:wrap; }
   #wgp header h2 { margin:0; font-size:14px; font-weight:600; }
   #wgp header .sub { color:var(--t2); font-size:11px; }
@@ -79,6 +103,9 @@
   #wgp-outlets button { border:1px solid #ccc; background:#fff; border-radius:3px; padding:1px 6px; font-size:10.5px; cursor:pointer; }
   #wgp-outlets button:hover { background:#f2f2f2; }
   #wgp-outlets button.pick { border-color:#2e8b57; color:#1e6b40; font-weight:600; }
+  #wgp-outlets button.pick.on { background:#2e8b57; color:#fff; }
+  #wgp-outlets .chip { display:inline-flex; align-items:center; gap:4px; border:1px solid #b9dcc4; background:#eaf6ec; border-radius:12px; padding:1px 4px 1px 8px; }
+  #wgp-outlets .chip button { border:0; background:none; padding:0 4px; cursor:pointer; color:#1e6b40; }
   #wgp-outlets .row2 { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:2px; }
   #wgp-outlets .k { color:#666; }
   #wgp .tools button { border:1px solid #ccc; background:#fff; border-radius:3px; padding:2px 8px; font-size:11px; cursor:pointer; }
@@ -103,6 +130,7 @@
   var root = document.createElement('div'); root.id = 'wgp';
   root.innerHTML = `
     <header>
+      <span class="wgp-nav" title="Step through the river list ( [ and ] keys )"><button id="wgp-prev" title="Previous river in the list ( [ )">◀</button><span id="wgp-pos"></span><button id="wgp-next" title="Next river in the list ( ] )">▶</button><button id="wgp-listbtn" title="Show the list of processed rivers">☰ List</button></span>
       <h2 id="wgp-title">Elevation profile</h2><span class="sub" id="wgp-sub"></span><span class="sp"></span>
       <span class="seg" id="wgp-units"><button data-v="m" class="on">m</button><button data-v="ft">ft</button></span>
       <button class="x" id="wgp-close" title="Close">✖</button>
@@ -200,10 +228,10 @@
     if (k === 'pp') return [
       // wide halo ring: findable when zoomed out
       new ol.style.Style({ image: new ol.style.Circle({ radius: 13, stroke: new ol.style.Stroke({ color: '#fff', width: 5 }) }) }),
-      new ol.style.Style({ image: new ol.style.Circle({ radius: 13, stroke: new ol.style.Stroke({ color: INK, width: 2 }) }) }),
+      new ol.style.Style({ image: new ol.style.Circle({ radius: 13, stroke: new ol.style.Stroke({ color: f.wgpPicked ? PICK : INK, width: f.wgpPicked ? 3.5 : 2 }) }) }),
       // the chart's "Published pour point" symbol
       new ol.style.Style({ image: new ol.style.Circle({ radius: 5, fill: new ol.style.Fill({ color: '#fff' }), stroke: new ol.style.Stroke({ color: INK, width: 2.5 }) }),
-                           text: markText('Published pour point', -24) })];
+                           text: markText(f.wgpPicked ? 'Published pour point (your pick)' : 'Published pour point', -24, f.wgpPicked ? '#1e6b40' : null) })];
     if (k === 'cand') {
       var big = f.wgpPredicted, picked = f.wgpPicked;
       var st = [new ol.style.Style({
@@ -223,16 +251,22 @@
     if (!markSrc || !D) return;
     markSrc.clear();
     var pt = function (lo, la) { return new ol.geom.Point(ol.proj.fromLonLat([lo, la])); };
-    var pk = myPick(), onCand = false;
+    var pks = myPicks(), onCand = pks.map(function () { return false; });
     (tops || []).slice().reverse().forEach(function (o) {   // #1 drawn last, on top
       var st = D.spill.i[o.k], f = ourFeature('cand', pt(D.lon[st], D.lat[st]));
       f.wgpRank = o.rank; f.wgpPredicted = o.predicted;
       // a pick on a candidate turns that diamond green (same 0.6 km test as the panel)
-      if (pk && Math.abs(pk.s_km - o.s) < 0.6) { f.wgpPicked = true; onCand = true; }
+      pks.forEach(function (pk, n) {
+        if (pk.source !== 'published pour point' && Math.abs(pk.s_km - o.s) < 0.6) { f.wgpPicked = true; onCand[n] = true; }
+      });
       markSrc.addFeature(f);
     });
-    markSrc.addFeature(ourFeature('pp', pt(D.pp.lon, D.pp.lat)));
-    if (pk && !onCand) markSrc.addFeature(ourFeature('pick', pt(pk.lon, pk.lat)));
+    var ppF = ourFeature('pp', pt(D.pp.lon, D.pp.lat));
+    ppF.wgpPicked = pks.some(function (pk) { return pk.source === 'published pour point'; });
+    markSrc.addFeature(ppF);
+    pks.forEach(function (pk, n) {
+      if (!onCand[n] && pk.source !== 'published pour point') markSrc.addFeature(ourFeature('pick', pt(pk.lon, pk.lat)));
+    });
   }
 
   // ------------------------------------------------------------ state
@@ -255,6 +289,8 @@
   }
   function nearestIdx(s) { var S = D.s_km, lo = 0, hi = S.length - 1; while (hi - lo > 1) { var m = (lo + hi) >> 1; if (S[m] < s) lo = m; else hi = m; } return (s - S[lo] < S[hi] - s) ? lo : hi; }
 
+  function riverName(name, osm, main) { return name || osm || (main ? 'Tributary of the ' + main : 'Unnamed river'); }
+
   // ------------------------------------------------------------ open/close
   var seq = 0, currentId = null;  // latest request wins if clicks outrun the network
   function open(id) {
@@ -262,6 +298,7 @@
     if (!entry) return;
     var my = ++seq; currentId = id;
     ensureMapLayer();
+    if (typeof syncList === 'function') syncList();
     root.classList.add('open');
     document.getElementById('wgp-title').textContent = 'Elevation profile';
     document.getElementById('wgp-sub').textContent = 'loading…';
@@ -273,7 +310,7 @@
       clearLake(); lake.grid = null; lake.autoFor = null;
       D = d; view = [d.s_km[0], d.s_km[d.s_km.length - 1]];
       var m = d.meta || {}, osm = entry.osm_name;
-      var name = m.RIVER_NAME || osm || (m.MAIN_RIV_NAME ? 'Tributary of the ' + m.MAIN_RIV_NAME : 'Unnamed river');
+      var name = riverName(m.RIVER_NAME, osm, m.MAIN_RIV_NAME);
       var nameNote = (!m.RIVER_NAME && osm) ? ' · name from OpenStreetMap' : '';
       document.getElementById('wgp-title').textContent = name + ' — elevation profile';
       document.getElementById('wgp-sub').textContent = 'TD ' + d.id + nameNote + ' · ' + view[1].toFixed(0) + ' km shown, flowing left → right' +
@@ -291,7 +328,7 @@
   }
   function close() {
     seq++; currentId = null;
-    root.classList.remove('open'); if (mapSrc) mapSrc.clear(); if (markSrc) markSrc.clear(); hoverDot = hoverXs = null; D = null;
+    root.classList.remove('open'); if (typeof syncList === 'function') syncList(); if (mapSrc) mapSrc.clear(); if (markSrc) markSrc.clear(); hoverDot = hoverXs = null; D = null;
     clearLake();
     var pop = document.getElementById('popup'); if (pop) pop.style.maxHeight = '';
   }
@@ -590,13 +627,20 @@
       document.getElementById('wgp-flags').textContent = '· ' + nOut + ' basin outlet' + (nOut === 1 ? '' : 's');
     }
     // the expert's pick, if any
-    var pk = myPick();
-    if (pk && pk.s_km >= view[0] && pk.s_km <= view[1]) {
-      var kx = X(pk.s_km), ky = Y(bedAt(pk.s_km));
-      el('path', { d: 'M' + kx + ',' + (ky - 22) + 'l6,-10h-12z', fill: '#2e8b57' }, svg);
-      el('line', { x1: kx, x2: kx, y1: ky - 22, y2: ky - 4, stroke: '#2e8b57', 'stroke-width': 2 }, svg);
-      el('text', { x: kx + 8, y: ky - 26, style: 'fill:#1e6b40;font-weight:600' }, svg).textContent = 'your pick';
-    }
+    // the expert's picks; flags close together get stepped taller so labels don't overlap
+    var flags = myPicks().map(function (pk, n) {
+      return { n: n, s: pk.source === 'published pour point' ? D.pp.s_km : pk.s_km };
+    }).filter(function (f) { return f.s >= view[0] && f.s <= view[1]; })
+      .sort(function (a, b) { return a.s - b.s; });
+    var nPk = myPicks().length, lastX = -1e9, lift = 0;
+    flags.forEach(function (f) {
+      var kx = X(f.s), ky = Y(bedAt(f.s));
+      lift = kx - lastX < 60 ? lift + 16 : 0; lastX = kx;
+      var top = ky - 22 - lift;
+      el('path', { d: 'M' + kx + ',' + top + 'l6,-10h-12z', fill: '#2e8b57' }, svg);
+      el('line', { x1: kx, x2: kx, y1: top, y2: ky - 4, stroke: '#2e8b57', 'stroke-width': 2 }, svg);
+      el('text', { x: kx + 8, y: top - 4, style: 'fill:#1e6b40;font-weight:600' }, svg).textContent = nPk > 1 ? 'pick ' + (f.n + 1) : 'your pick';
+    });
     renderOutlets(Q);
     drawSpillTrack(Q, cap);
     drawLakeTrack(Q);
@@ -637,27 +681,51 @@
   }
 
   // ---- expert picks: which point is the real pour point (saved in this browser)
-  function getPicks() { try { return JSON.parse(localStorage.getItem('wgp-picks') || '{}'); } catch (e) { return {}; } }
-  function savePick(pick) {
-    var all = getPicks(); all[pick.td] = pick;
-    try { localStorage.setItem('wgp-picks', JSON.stringify(all)); } catch (e) {}
+  // Picks are saved per TD as a list (several candidates can be right).
+  // Older saves held one pick per TD: read those as a one-item list.
+  function getPicks() {
+    var all; try { all = JSON.parse(localStorage.getItem('wgp-picks') || '{}'); } catch (e) { all = {}; }
+    Object.keys(all).forEach(function (id) { if (!Array.isArray(all[id])) all[id] = [all[id]]; });
+    return all;
+  }
+  function putPicks(all) { try { localStorage.setItem('wgp-picks', JSON.stringify(all)); } catch (e) {} }
+  function countPicks() { var all = getPicks(); return Object.keys(all).reduce(function (n, id) { return n + all[id].length; }, 0); }
+  // Same spot: within one spill test point (0.6 km), or both "the published pour point".
+  function samePick(a, b) {
+    if (a.source === 'published pour point' || b.source === 'published pour point') return a.source === b.source;
+    return Math.abs(a.s_km - b.s_km) < 0.6;
+  }
+  // Add the pick, or remove it if this TD already has a pick at that spot.
+  function togglePick(pick) {
+    var all = getPicks(), mine = all[pick.td] || [], here = myPicks();
+    var hit = here.findIndex(function (p) { return samePick(p, pick); });
+    if (hit >= 0) mine.splice(hit, 1); else mine.push(pick);
+    if (mine.length) all[pick.td] = mine; else delete all[pick.td];
+    putPicks(all);
     drawProfile();
   }
-  // This TD's pick, placed on the current river line by its lon/lat: km
-  // positions shift when the line is recomputed, the location does not.
-  function myPick() {
-    var pk = getPicks()[D.id];
-    if (!pk || pk.lon == null) return pk;
-    var best = 0, bd = Infinity, c = Math.cos(pk.lat * Math.PI / 180);
-    for (var i = 0; i < D.lon.length; i++) {
-      var dx = (D.lon[i] - pk.lon) * c, dy = D.lat[i] - pk.lat, d = dx * dx + dy * dy;
-      if (d < bd) { bd = d; best = i; }
-    }
-    var out = {}; for (var k in pk) out[k] = pk[k];
-    out.s_km = D.s_km[best];
-    return out;
+  function removePick(n) {
+    var all = getPicks(), mine = all[D.id] || [];
+    mine.splice(n, 1);
+    if (mine.length) all[D.id] = mine; else delete all[D.id];
+    putPicks(all); drawProfile();
   }
-  function clearPick(id) { var all = getPicks(); delete all[id]; try { localStorage.setItem('wgp-picks', JSON.stringify(all)); } catch (e) {} drawProfile(); }
+  // This TD's picks, each placed on the current river line by its lon/lat: km
+  // positions shift when the line is recomputed, the location does not.
+  // Same order as saved (so an index here is an index into the saved list).
+  function myPicks() {
+    return (getPicks()[D.id] || []).map(function (pk) {
+      var out = {}; for (var key in pk) out[key] = pk[key];
+      if (pk.lon == null) return out;
+      var best = 0, bd = Infinity, c = Math.cos(pk.lat * Math.PI / 180);
+      for (var i = 0; i < D.lon.length; i++) {
+        var dx = (D.lon[i] - pk.lon) * c, dy = D.lat[i] - pk.lat, d = dx * dx + dy * dy;
+        if (d < bd) { bd = d; best = i; }
+      }
+      out.s_km = D.s_km[best];
+      return out;
+    });
+  }
   function makePick(source, k) {
     // k: index into spill test points (null = the published pour point)
     var sp = D.spill, key = spillKey();
@@ -673,8 +741,10 @@
     };
   }
   function downloadPicks() {
-    var all = getPicks(), list = Object.keys(all).map(function (k) { return all[k]; });
-    var blob = new Blob([JSON.stringify({ format: 1, picks: list }, null, 2)], { type: 'application/json' });
+    var all = getPicks(), list = [];
+    Object.keys(all).forEach(function (id) { list = list.concat(all[id]); });
+    // format 2: a TD can appear more than once (one entry per pick)
+    var blob = new Blob([JSON.stringify({ format: 2, picks: list }, null, 2)], { type: 'application/json' });
     var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'watergap-pour-point-picks.json';
     document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 0);
   }
@@ -687,22 +757,28 @@
       var v = sd[o.k]; return { k: o.k, s: o.s, spill: v, area: o.area, vol: (v || 0) * (o.area || 0), predicted: Q.preds.indexOf(o) >= 0 };
     });
     all.sort(function (a, b) { return b.vol - a.vol; });
-    var top = all.slice(0, 3), pick = myPick(), nAll = all.length;
+    var top = all.slice(0, 3), picks = myPicks(), nAll = all.length;
     setMarks(top.map(function (o, r) { return { k: o.k, s: o.s, rank: r + 1, predicted: o.predicted }; }));
-    var near = function (s) { return pick && Math.abs(pick.s_km - s) < 0.6; };
+    var near = function (s) { return picks.some(function (p) { return p.source !== 'published pour point' && Math.abs(p.s_km - s) < 0.6; }); };
+    var ppPicked = picks.some(function (p) { return p.source === 'published pour point'; });
     var rows = top.map(function (o, r) {
       return '<tr class="' + (near(o.s) ? 'picked' : '') + '"><td>#' + (r + 1) + '</td><td class="n">km ' + o.s.toFixed(1) + '</td>' +
         '<td class="n">' + fmt(o.spill) + '</td><td class="n">' + (o.area == null ? '–' : o.area.toFixed(o.area < 10 ? 1 : 0)) + ' km²</td>' +
         '<td>' + (o.predicted ? '◆ predicted' : '') + '</td>' +
-        '<td><button data-act="lake" data-k="' + o.k + '">Lake</button> <button class="pick" data-act="pick" data-k="' + o.k + '" data-rank="' + (r + 1) + '">Pick</button></td></tr>';
+        '<td><button data-act="lake" data-k="' + o.k + '">Lake</button> <button class="pick' + (near(o.s) ? ' on' : '') + '" data-act="pick" data-k="' + o.k + '" data-rank="' + (r + 1) + '" title="' +
+        (near(o.s) ? 'Picked: click to remove' : 'Add to your picks (you can pick several)') + '">' + (near(o.s) ? '✓ Picked' : 'Pick') + '</button></td></tr>';
     }).join('');
     box.innerHTML = '<b>Candidate pour points</b> <span class="k">top ' + top.length + ' of ' + nAll + ' outlets, by spill × lake area</span>' +
       (top.length ? '<table><tr class="k"><td></td><td class="n">where</td><td class="n">spill</td><td class="n">lake</td><td></td><td></td></tr>' + rows + '</table>'
                   : '<div class="k" style="margin:4px 0">No basin outlets with these settings.</div>') +
-      '<div class="row2"><button class="pick" data-act="dataset">Published pour point is right</button>' +
-      (pick ? '<span>✓ Your pick: <b>km ' + pick.s_km.toFixed(1) + '</b> <span class="k">(' + pick.source + ')</span></span> <button data-act="clear">Clear</button>'
-            : '<span class="k">No pick yet. Or click the chart, then “Pick plugged point”.</span>') +
-      '<span style="flex:1"></span><button data-act="download" title="Save every pick made in this browser as a JSON file">Download picks (' + Object.keys(getPicks()).length + ')</button></div>';
+      '<div class="row2"><button class="pick' + (ppPicked ? ' on' : '') + '" data-act="dataset">' + (ppPicked ? '✓ ' : '') + 'Published pour point is right</button></div>' +
+      '<div class="row2">' + (picks.length
+        ? '<span>Your picks:</span> ' + picks.map(function (p, n) {
+            var s = p.source === 'published pour point' ? D.pp.s_km : p.s_km;
+            return '<span class="chip"><b>km ' + s.toFixed(1) + '</b> <span class="k">' + p.source + '</span> <button data-act="unpick" data-n="' + n + '" title="Remove this pick">✕</button></span>';
+          }).join(' ') + (picks.length > 1 ? ' <button data-act="clear">Clear all</button>' : '')
+        : '<span class="k">No picks yet. Pick one or more candidates, or click the chart, then “Pick plugged point”.</span>') +
+      '<span style="flex:1"></span><button data-act="download" title="Save every pick made in this browser as a JSON file">Download picks (' + countPicks() + ')</button></div>';
   }
 
   function drawLakeTrack(Q) {
@@ -991,14 +1067,15 @@
       var b = ev.target.closest('button'); if (!b || !D) return;
       var act = b.dataset.act, k = b.dataset.k != null ? +b.dataset.k : null;
       if (act === 'lake') setPlug(k, null);
-      else if (act === 'pick') savePick(makePick('outlet #' + b.dataset.rank, k));
-      else if (act === 'dataset') savePick(makePick('published pour point', null));
-      else if (act === 'clear') clearPick(D.id);
+      else if (act === 'pick') togglePick(makePick('outlet #' + b.dataset.rank, k));
+      else if (act === 'dataset') togglePick(makePick('published pour point', null));
+      else if (act === 'unpick') removePick(+b.dataset.n);
+      else if (act === 'clear') { var all = getPicks(); delete all[D.id]; putPicks(all); drawProfile(); }
       else if (act === 'download') downloadPicks();
     });
     q('wgp-lake-pick').addEventListener('click', function () {
       if (!D || lake.k == null) { q('wgp-lake-info').textContent = 'Click the chart first to plug the river at the point you want to pick.'; return; }
-      savePick(makePick('plugged point', lake.k));
+      togglePick(makePick('plugged point', lake.k));
     });
     q('wgp-lake-hide').addEventListener('click', function () { clearLake(); if (D) drawProfile(); q('wgp-lake-info').textContent = 'Click the chart to plug the river there and see the lake that backs up behind it.'; });
   })();
@@ -1072,6 +1149,159 @@
     btn.parentNode.insertAdjacentElement('afterend', inp);
     inp.select();
   }
+
+  // ------------------------------------------------------------ river list
+  // Every processed river (rivers.json, loaded when the list is first opened),
+  // with search, filters and sorting. ◀ ▶ in the drawer (and the [ ] keys) step
+  // through the list as currently filtered and sorted.
+  var CONT = { AF: 'Africa', AS: 'Asia', EU: 'Europe', NA: 'North America', SA: 'South America', OC: 'Oceania', AN: 'Antarctica', AU: 'Australia' };
+  var RL = { rows: null, loading: null, shown: [], st: { q: '', region: '', status: '', sort: 'name' } };
+  try { var saved = JSON.parse(localStorage.getItem('wgp-list') || 'null'); if (saved) RL.st = Object.assign(RL.st, saved, { q: '' }); } catch (e) {}
+  var rl = document.createElement('div'); rl.id = 'wgp-rl';
+  rl.innerHTML = '<div class="hd"><b>Processed rivers</b><span class="k" id="wgp-rl-n"></span><span class="sp"></span><button id="wgp-rl-x" title="Close the list">✖</button></div>' +
+    '<div class="ctl"><input id="wgp-rl-q" type="search" placeholder="Search name, basin or TD id…">' +
+    '<select id="wgp-rl-region" title="Region"></select>' +
+    '<select id="wgp-rl-status" title="Your picks"><option value="">All</option><option value="todo">Not picked yet</option><option value="done">Picked</option></select>' +
+    '<select id="wgp-rl-sort" title="Sort"><option value="name">Sort: name</option><option value="region">Sort: region</option>' +
+    '<option value="km">Sort: length</option><option value="ns">Sort: north → south</option><option value="we">Sort: west → east</option></select></div>' +
+    '<div class="rows" id="wgp-rl-rows"></div><div class="foot">Click a river to open it. ◀ ▶ in the profile (or the [ ] keys) step through this list.</div>';
+  var rlBtn = document.createElement('button'); rlBtn.id = 'wgp-rl-open'; rlBtn.textContent = '☰ Rivers';
+  rlBtn.title = 'List the rivers with elevation profiles';
+  var host = document.getElementById('map') || document.body;
+  host.appendChild(rl); host.appendChild(rlBtn);
+  manifestReady.then(function () {
+    var n = Object.keys(manifest || {}).length;
+    if (!n) rlBtn.style.display = 'none'; else rlBtn.textContent = '☰ Rivers (' + n + ')';
+  });
+
+  function loadRivers() {
+    if (RL.rows) return Promise.resolve(RL.rows);
+    if (RL.loading) return RL.loading;
+    RL.loading = manifestReady.then(function () {
+      return fetch(BASE + 'rivers.json', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(function (j) { return j.rivers; })
+        .catch(function () {  // older output without rivers.json: ids only
+          return Object.keys(manifest).map(function (id) { return { id: id, osm_name: manifest[id].osm_name }; });
+        });
+    }).then(function (rows) {
+      rows = rows.filter(function (r) { return manifest[r.id]; });
+      rows.forEach(function (r) {
+        r.title = riverName(r.name, r.osm_name, r.main);
+        r.region = [CONT[r.cont] || r.cont, r.basin ? r.basin + ' basin' : null].filter(Boolean).join(' · ');
+        r.hay = (r.title + ' ' + r.region + ' ' + r.id + ' ' + (r.main || '')).toLowerCase();
+      });
+      RL.rows = rows;
+      var regions = {};
+      rows.forEach(function (r) { var c = CONT[r.cont] || r.cont; if (c) regions[c] = (regions[c] || 0) + 1; });
+      document.getElementById('wgp-rl-region').innerHTML = '<option value="">All regions</option>' +
+        Object.keys(regions).sort().map(function (c) { return '<option value="' + c + '">' + c + ' (' + regions[c] + ')</option>'; }).join('');
+      return rows;
+    });
+    return RL.loading;
+  }
+  function listed() {
+    var st = RL.st, picks = getPicks(), q = st.q.trim().toLowerCase();
+    var out = (RL.rows || []).filter(function (r) {
+      if (q && r.hay.indexOf(q) < 0) return false;
+      if (st.region && (CONT[r.cont] || r.cont) !== st.region) return false;
+      var n = (picks[r.id] || []).length;
+      if (st.status === 'todo' && n) return false;
+      if (st.status === 'done' && !n) return false;
+      return true;
+    });
+    var sorts = {
+      name: function (a, b) { return a.title.localeCompare(b.title) || a.id.localeCompare(b.id); },
+      region: function (a, b) { return a.region.localeCompare(b.region) || a.title.localeCompare(b.title); },
+      km: function (a, b) { return (b.km || 0) - (a.km || 0); },
+      ns: function (a, b) { return (b.lat || 0) - (a.lat || 0); },
+      we: function (a, b) { return (a.lon || 0) - (b.lon || 0); },
+    };
+    return out.sort(sorts[st.sort] || sorts.name);
+  }
+  function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function renderList() {
+    if (!RL.rows) return;
+    RL.shown = listed();
+    var picks = getPicks();
+    document.getElementById('wgp-rl-n').textContent = RL.shown.length === RL.rows.length ? RL.rows.length + '' : RL.shown.length + ' of ' + RL.rows.length;
+    document.getElementById('wgp-rl-rows').innerHTML = RL.shown.map(function (r, i) {
+      var n = (picks[r.id] || []).length;
+      return '<div class="row' + (r.id === currentId ? ' cur' : '') + '" data-i="' + i + '" title="TD ' + esc(r.id) + '">' +
+        '<span class="nm">' + esc(r.title) + '</span><span class="km">' + (r.km ? Math.round(r.km) + ' km' : '') + '</span>' +
+        '<span class="pk" title="' + (n ? n + ' pick' + (n > 1 ? 's' : '') : 'Not picked yet') + '">' + (n ? '✓' + (n > 1 ? n : '') : '') + '</span>' +
+        '<span class="rg">' + esc(r.region || r.id) + '</span><span class="dm">' + (r.dem === '3dep' ? 'USGS 10 m' : r.dem ? 'Copernicus 30 m' : '') + '</span></div>';
+    }).join('') || '<div class="row" style="cursor:default;color:#777">No rivers match.</div>';
+    var cur = rl.querySelector('.row.cur'); if (cur) cur.scrollIntoView({ block: 'nearest' });
+    fitListHeight();
+  }
+  function fitListHeight() {
+    if (!rl.classList.contains('open')) return;
+    var hostR = host.getBoundingClientRect(), top = rl.getBoundingClientRect().top - hostR.top;
+    var bottom = root.classList.contains('open') ? root.getBoundingClientRect().top - hostR.top : hostR.height;
+    var hgt = Math.max(160, bottom - top - 10);
+    rl.style.maxHeight = hgt + 'px';
+    rl.querySelector('.foot').style.display = hgt < 320 ? 'none' : '';   // short: rows matter more than the hint
+  }
+  function showList(on) {
+    rl.classList.toggle('open', on); rlBtn.style.display = on ? 'none' : '';
+    if (on) loadRivers().then(renderList);
+  }
+  // Keep the ◀ n / N ▶ counter and the highlighted row in step with the open river.
+  function syncList() {
+    var pos = document.getElementById('wgp-pos'), prev = document.getElementById('wgp-prev'), next = document.getElementById('wgp-next');
+    loadRivers().then(function () {
+      if (!RL.shown.length || RL.shown.length !== listed().length) RL.shown = listed();
+      var i = RL.shown.findIndex(function (r) { return r.id === currentId; });
+      pos.textContent = i >= 0 ? (i + 1) + ' / ' + RL.shown.length : RL.shown.length ? '– / ' + RL.shown.length : '';
+      prev.disabled = !RL.shown.length || i === 0; next.disabled = !RL.shown.length || i === RL.shown.length - 1;
+      if (rl.classList.contains('open')) renderList();
+    });
+  }
+  function step(d) {
+    loadRivers().then(function () {
+      var L = RL.shown.length ? RL.shown : listed(); if (!L.length) return;
+      var i = L.findIndex(function (r) { return r.id === currentId; });
+      var j = i < 0 ? (d > 0 ? 0 : L.length - 1) : i + d;
+      if (j < 0 || j >= L.length) return;
+      go(L[j].id);
+    });
+  }
+  // Open a river from the list or ◀ ▶: the drawer replaces the info box, and the
+  // address bar follows (so Back returns to the previous river and links can be shared).
+  function go(id) {
+    hidePopup(); open(id);
+    var url = tdLink(id);
+    if (url !== location.href) history.pushState({ td: id }, '', url);
+  }
+  window.addEventListener('popstate', function () {
+    var id = new URLSearchParams(location.search).get('td');
+    if (id && manifest && manifest[id]) { hidePopup(); open(id); } else if (!id) close();
+  });
+  function saveListState() { try { localStorage.setItem('wgp-list', JSON.stringify({ region: RL.st.region, status: RL.st.status, sort: RL.st.sort })); } catch (e) {} }
+  rlBtn.addEventListener('click', function () { showList(true); });
+  document.getElementById('wgp-rl-x').addEventListener('click', function () { showList(false); });
+  document.getElementById('wgp-listbtn').addEventListener('click', function () { showList(!rl.classList.contains('open')); });
+  document.getElementById('wgp-prev').addEventListener('click', function () { step(-1); });
+  document.getElementById('wgp-next').addEventListener('click', function () { step(1); });
+  document.getElementById('wgp-rl-rows').addEventListener('click', function (ev) {
+    var row = ev.target.closest('.row[data-i]'); if (row) go(RL.shown[+row.dataset.i].id);
+  });
+  var rlQ = document.getElementById('wgp-rl-q');
+  rlQ.addEventListener('input', function () { RL.st.q = rlQ.value; renderList(); syncList(); });
+  ['region', 'status', 'sort'].forEach(function (k) {
+    var el = document.getElementById('wgp-rl-' + k);
+    if (k !== 'region') el.value = RL.st[k];
+    el.addEventListener('change', function () { RL.st[k] = el.value; saveListState(); renderList(); syncList(); });
+  });
+  loadRivers().then(function () { document.getElementById('wgp-rl-region').value = RL.st.region; });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.target && /^(INPUT|SELECT|TEXTAREA)$/.test(ev.target.tagName)) return;
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    if (ev.key === '[' || ev.key === ']') { if (!root.classList.contains('open') && !rl.classList.contains('open')) return; ev.preventDefault(); step(ev.key === ']' ? 1 : -1); }
+  });
+  window.addEventListener('resize', fitListHeight);
+  // Picks change the ✓ column (and the "not picked yet" filter).
+  var _put = putPicks; putPicks = function (all) { _put(all); if (rl.classList.contains('open')) renderList(); syncList(); };
 
   // ------------------------------------------------------------ public API
   window.WGProfile = {
