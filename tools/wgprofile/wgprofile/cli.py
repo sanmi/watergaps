@@ -50,13 +50,16 @@ def parse_bbox(s):
 
 
 # ---------------------------------------------------------------- stages
-def stage_lines(data: Path, out: Path, bbox, dem_mode: str):
-    """Build river lines and pick a DEM per TD (``auto``: 3DEP where it covers, else Copernicus)."""
+def stage_lines(data: Path, out: Path, bbox, dem_mode: str, continents=None):
+    """Build river lines and pick a DEM per TD (``auto``: 3DEP where it covers, else Copernicus).
+    ``continents``: keep only TDs whose CONTINENT is in this set."""
     from .dem import stores
     from .lines import bounds_with_buffer, build_lines, write_line
     from .profile import tiles_buffer_m as corridor_m
     st = stores(data, log=log)
     recs = build_lines(data, bbox, log=log)
+    if continents:
+        recs = [r for r in recs if (r.get("meta") or {}).get("CONTINENT") in continents]
     for r in recs:
         if r["status"] == "ok":
             b = bounds_with_buffer(r["coords"], corridor_m())
@@ -130,11 +133,13 @@ def _calc_one(line_path: str, data: str, out: str, dem: str, wide: bool = False)
 
 
 def stage_calc(data: Path, out: Path, recs, workers: int, force=False):
-    """Compute profiles in two passes. Pass 1: every TD whose inputs changed.
+    """Compute profiles in three passes. Pass 1: every TD whose inputs changed.
     Pass 2: TDs whose lakes reached the edge of the flood test's search window
     (state "wide": "pending", from pass 1 or an earlier run) are recomputed with
     the wider window, after fetching the extra DEM tiles here in the main
-    process. If pass 2 fails, the pass-1 profile stays and pass 2 retries next run."""
+    process. If pass 2 fails, the pass-1 profile stays and pass 2 retries next run.
+    Pass 3 (biglake.py): after the wider window, top outlets whose lakes still reach
+    its edge get a growing, coarser window until the lake is bounded (state "big")."""
     from .profile import inputs_hash
     todo, wide_todo = [], []
     for r in recs:
@@ -156,7 +161,71 @@ def stage_calc(data: Path, out: Path, recs, workers: int, force=False):
         ready = _fetch_wide_tiles(data, wide_todo)
         ok2, err2, _ = _run_pass(data, out, ready, workers, wide=True)
         err += err2 + (len(wide_todo) - len(ready))
+    err += _big_pass(data, out, recs, workers)
     return ok, err
+
+
+def _big_one(slug: str, data: str, out: str) -> dict:
+    """Worker process: pass 3 for one profile. Never raises."""
+    from .biglake import big_lakes
+    from .dem import stores
+    t0 = time.time()
+    try:
+        p = Path(out) / "profiles" / f"{slug}.json"
+        prof = json.loads(p.read_text())
+        png = big_lakes(prof, slug, Path(data), stores(Path(data), log=lambda *a: None)["cop30"], log=log)
+        if png is None:
+            return {"slug": slug, "status": "ok", "big": "none"}
+        write_atomic(Path(out) / "terrain" / f"{slug}_big.png", png)
+        write_atomic(p, json.dumps(prof, separators=(",", ":")))
+        return {"slug": slug, "status": "ok", "big": "done", "secs": round(time.time() - t0, 1),
+                "outlets": prof["spill"]["big"]["outlets"], "summary": summary(prof)}
+    except Exception as e:
+        return {"slug": slug, "status": "error", "reason": f"{type(e).__name__}: {e}",
+                "trace": traceback.format_exc()[-1500:]}
+
+
+def _big_pass(data: Path, out: Path, recs, workers: int) -> int:
+    """Pass 3 for every selected TD that has had the wider window and not yet this
+    check (or whose last attempt failed). Returns the number of errors."""
+    from .biglake import needs_big
+    todo = []
+    for r in recs:
+        st = _get_status(out, r["slug"]) if r["status"] == "ok" else None
+        if not st or st.get("status") != "ok" or st.get("wide") != "done" or st.get("big") in ("done", "none"):
+            continue
+        p = out / "profiles" / f"{r['slug']}.json"
+        if p.exists() and needs_big(json.loads(p.read_text())):
+            todo.append(r)
+        else:
+            _set_status(out, r["slug"], {**st, "big": "none"})
+    if not todo:
+        return 0
+    n = min(workers, 3)   # each grid needs ~1-2 GB of memory
+    log(f"compute: {len(todo)} profiles have top outlets whose lakes are bigger than the wider window; "
+        f"growing the window ({n} workers)")
+    err = 0
+    with ProcessPoolExecutor(max_workers=n) as ex:
+        futs = [ex.submit(_big_one, r["slug"], str(data), str(out)) for r in todo]
+        for k, f in enumerate(as_completed(futs), 1):
+            res = f.result()
+            st = _get_status(out, res["slug"]) or {}
+            if res["status"] != "ok":
+                err += 1
+                with open(data / "failures.jsonl", "a") as fh:
+                    fh.write(json.dumps({**res, "big": True, "t": time.time()}) + "\n")
+                _set_status(out, res["slug"], {**st, "big": "error"})
+                log(f"  [{k}/{len(todo)}] ERROR big {res['slug']}: {res['reason'][:150]}")
+                continue
+            upd = {**st, "big": res["big"]}
+            if res.get("summary"):
+                upd["summary"] = res["summary"]
+            _set_status(out, res["slug"], upd)
+            desc = ", ".join(f"km {o['k']}: {o['status']} +{o['depth']} m, {o['lake_km2']:,.0f} km², "
+                             f"{o['vol_km3']:,.0f} km³ (±{o['win_m'] / 1000:.0f} km at {o['res_m']:.0f} m)"
+                             for o in res.get("outlets", []))
+            log(f"  [{k}/{len(todo)}] ok    big {res['slug']} ({res.get('secs', 0)}s) {desc}")
+    return err
 
 
 def _fetch_wide_tiles(data: Path, recs) -> list:
@@ -254,7 +323,12 @@ def write_manifest(data: Path, out: Path):
         prof_path = out / "profiles" / f"{p.stem}.json"
         if not (h and prof_path.exists()):
             continue
-        profiles[st["id"]] = {"f": p.stem, "h": h[:8]}
+        # Version for the page's cache: the inputs hash alone doesn't change when the
+        # wider window or large-lake pass rewrites the file, so include the file itself.
+        import hashlib
+        stt = prof_path.stat()
+        v = hashlib.sha1(f"{h}|{stt.st_size}|{stt.st_mtime_ns}".encode()).hexdigest()[:8]
+        profiles[st["id"]] = {"f": p.stem, "h": v}
         sm = st.get("summary") if st.get("status") == "ok" else st.get("last_ok_summary")
         if sm is None:  # profiles computed before summaries were saved
             sm = summary(json.loads(prof_path.read_text()))
@@ -282,7 +356,7 @@ def cmd_plan(a):
     from .dem import stores
     from .fetch import fetch_layers
     fetch_layers(a.data, log=log)
-    recs = stage_lines(a.data, a.out, a.bbox, a.dem)
+    recs = stage_lines(a.data, a.out, a.bbox, a.dem, a.continent)
     st = stores(a.data, log=log)
     n_ok = sum(r["status"] == "ok" for r in recs)
     print(f"TDs selected: {len(recs)} ({n_ok} usable, {len(recs) - n_ok} skipped)")
@@ -303,12 +377,14 @@ def cmd_run(a):
     from .dem import stores
     from .fetch import fetch_layers
     keep_awake()
+    from .net import throttle
+    throttle.set_mbps(a.max_mbps)
     t0 = time.time()
     log(f"data: {a.data}   out: {a.out}")
     log("1/4 layers")
     fetch_layers(a.data, refresh=a.refresh, log=log)
     log("2/4 river lines")
-    recs = stage_lines(a.data, a.out, a.bbox, a.dem)
+    recs = stage_lines(a.data, a.out, a.bbox, a.dem, a.continent)
     log(f"  {sum(r['status'] == 'ok' for r in recs)} of {len(recs)} TDs usable (DEM: {a.dem})")
     log("3/4 DEM tiles")
     st = stores(a.data, log=log)
@@ -373,11 +449,15 @@ def main(argv=None):
     for name in ("plan", "run"):
         s = sub.add_parser(name)
         s.add_argument("--bbox", type=parse_bbox, help="W,S,E,N in degrees; default: whole world")
+        s.add_argument("--continent", type=lambda v: set(v.split(",")),
+                       help="only these CONTINENT codes, comma-separated: AF,AS,AU-WPAC,EU,NA,SA")
         s.add_argument("--dem", choices=["auto", "cop30", "3dep"], default="auto",
                        help="auto = USGS 3DEP 10 m where it covers the TD, else Copernicus 30 m")
         if name == "run":
             s.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
             s.add_argument("--dl-workers", type=int, default=3)
+            s.add_argument("--max-mbps", type=float, default=0,
+                           help="cap total download speed in megabits/s (0: no cap)")
             s.add_argument("--refresh", action="store_true", help="re-download the published layers")
             s.add_argument("--force", action="store_true", help="recompute every profile")
             s.add_argument("--no-names", action="store_true", help="skip OpenStreetMap name lookups")
