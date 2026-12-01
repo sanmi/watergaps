@@ -1,0 +1,11 @@
+# Files the Cloudflare Workers test site must not serve (staging branch only)
+.git
+.git/**
+.github
+.github/**
+.wrangler
+.wrangler/**
+.idea
+.idea/**
+tools
+tools/**
