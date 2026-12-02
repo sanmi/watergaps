@@ -9,3 +9,5 @@
 .idea/**
 tools
 tools/**
+tests
+tests/**
