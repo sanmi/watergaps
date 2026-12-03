@@ -1,0 +1,62 @@
+# River profiles: notes
+
+The public view of the map's rivers: a list of the rivers that cross a TD, and for
+the one you open, its elevation profile from source to mouth, a cross-section of its valley,
+and a sea level you can raise.
+
+The lake and pour-point tools (the flood test, candidate gaps, the review workflow, link
+previews) were built first and are kept on the `elevation_profile_lakes` branch; this branch
+leaves them out.
+
+## What the page shows (`profile.js`, `wgp-core.js`)
+- **☰ Rivers**: the 5,196 rivers with at least one TD (of the 7,860 in the TD watersheds:
+  the others are left out so ◀ ▶ steps from TD to TD). Each row: name, length and drop; region (continent, basin); average
+  gradient, whether it reaches the sea or ends inland, and how many TDs are on it. Search by
+  name, basin or id; filter by continent or a region you draw; sort by name, region, length,
+  drop, gradient, north to south or west to east. Rows are drawn only as they scroll into
+  view, so the full list stays quick.
+- **The tray** (a river from the list, or "📈 River profile" in a map popup on a stream that
+  has a TD):
+  - the profile, source (left) to mouth; drag to zoom, double-click for the whole river;
+  - the TDs on it: each TD reach shaded, its pour point a red dot on the bed, and where the
+    dataset has them (2,916 rivers), a line of the average land around the river: per segment,
+    the river bed plus its relative elevation (the average ground in a 20 km circle, 10 km on
+    5 km-spaced streams, above the river). On one height scale with the bed; drawn over the
+    river and the sea, so where the land around is lower than the river it shows;
+  - the cross-section where the mouse is (±4 km), on one height scale for the whole river;
+  - **Sea level**: a slider from today's level to a little above the highest ground along the
+    river, and − / + by 10 m (Shift: 1 m). The profile and the cross-section show the sea over
+    the bed and the ground; the map shades everything lower than the level.
+  - m / ft (miles in feet), Copy link (the river, sea level, zoom, list), the tray's height
+    remembered.
+- **The map's sea** is drawn in the browser from the public AWS Terrain Tiles (credited in the
+  map's attribution), so it follows the slider live everywhere. It is a "bathtub": low ground
+  inland (the Caspian, the Dead Sea, Death Valley) turns blue too, whether or not the sea could
+  reach it. The readout's tooltip says so.
+
+## Data (`tools/wgprofile`, `wgprofile rivers`)
+See `tools/wgprofile/README.md`. In short: the dataset's stream lines, Copernicus GLO-30 at
+30 m where the TDs are (tiles on disk) and about 120 m elsewhere (read remotely from the
+files' overviews), a river bed every 200 m or so, and a summary per river.
+
+## Links
+`?river=<STREAM_INDEX_NO>` opens a river; `&sea=<m>` the sea level, `&x=<from>,<to>` the
+profile zoom (km), `&list=1` the list (`&area=`, `&rg=` a drawn region's shape, `&sort=`),
+`&h=` the tray's height, `&u=ft` feet. Links from the lakes version (`?td=`) open the map
+without a river.
+
+## Changes to the page beyond the river view (for the PR)
+- The description strip sits between the title box and the search / layers buttons. On screens
+  narrower than 900 px there is no room for it: the description is hidden there, and the "Work in
+  progress / Leave feedback" note shows under the title box (beside the zoom buttons) instead.
+- The layers panel and the search box start folded away (the ≡ and 🔍 buttons, or the / key,
+  open them).
+
+## Open items
+- Rivers that cross the tiles Copernicus withholds (Armenia, Azerbaijan) have no elevation there:
+  the Kura's "mouth" is the last point with data (595 m), not the Caspian (-28 m). Such ends
+  should be marked as missing and the drop left blank.
+- Link previews (images and share pages for pasted links) were removed for now; they could
+  come back designed for rivers.
+- A sea level below today's (other than for a river that ends below it, which starts at its
+  lowest point) and a sea that floods only what is connected to the ocean were left out.

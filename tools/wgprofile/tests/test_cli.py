@@ -5,7 +5,6 @@ import sys
 import pytest
 
 from wgprofile import cli
-from wgprofile.net import write_atomic
 
 
 # ---- push: data, then the index files, then prune; never wipes the bucket
@@ -16,10 +15,12 @@ class _Done:
 
 def _push_env(monkeypatch, tmp_path, local=10, published=None, rc=0):
     calls = []
-    (tmp_path / "manifest.json").write_text(json.dumps({"profiles": {f"TD {i}": {} for i in range(local)}}))
+    (tmp_path / "manifest.json").write_text(json.dumps({"format": 2, "version": "v", "count": local}))
     monkeypatch.setattr(cli.shutil, "which", lambda name: "/usr/bin/rclone")
     monkeypatch.setattr(cli.subprocess, "call", lambda cmd: calls.append(cmd) or rc)
-    pub = json.dumps({"profiles": {f"TD {i}": {} for i in range(published)}}) if published is not None else ""
+    # the published manifest: the river count (or an older manifest's list of profiles)
+    pub = json.dumps({"format": 2, "count": published} if published is not None and published % 2 == 0
+                     else {"profiles": {f"R {i}": {} for i in range(published or 0)}}) if published is not None else ""
     monkeypatch.setattr(cli.subprocess, "run", lambda cmd, **k: _Done(0 if published is not None else 1, pub))
     return calls
 
@@ -34,9 +35,11 @@ def test_push_uploads_index_files_after_the_data(monkeypatch, tmp_path):
         assert "/" + f in index
     assert "--include" not in data and "--exclude" not in index        # index step: only the index files
     for c in (data, prune):
-        for pat in (".state/**", "debug/**", "*.tmp", "*.part"):
+        for pat in ("*.tmp", "*.part"):
             assert pat in c                                             # never published
     assert prune[prune.index("--max-delete") + 1] == "100"
+    # all published from the compressed copy, marked as such
+    assert all(c[2] == str(tmp_path / ".gz") and "Content-Encoding: gzip" in c for c in calls)
     assert all("--s3-no-check-bucket" in c for c in calls)
 
 
@@ -70,70 +73,6 @@ def test_a_first_push_needs_no_published_manifest(monkeypatch, tmp_path):
     assert len(calls) == 3
 
 
-# ---- a compute pass: what each outcome leaves in the state file
-def _pass(tmp_path, monkeypatch, prev, result):
-    out, data = tmp_path / "out", tmp_path / "data"
-    data.mkdir(parents=True, exist_ok=True)
-    if prev:
-        write_atomic(out / ".state" / "td_1.json", json.dumps(prev))
-    monkeypatch.setattr(cli, "_pool_results", lambda fn, jobs, workers: iter([result]))
-    ok, err, pending, _ = cli._run_pass(data, out, [{"slug": "td_1", "id": "TD 1", "dem": "cop30"}], 1, wide=False)
-    return (ok, err, pending), cli._get_status(out, "td_1"), data
-
-
-def test_a_failed_recompute_keeps_serving_the_last_good_profile(tmp_path, monkeypatch):
-    prev = {"id": "TD 1", "status": "ok", "hash": "old", "summary": {"name": "X"}}
-    (ok, err, _), st, data = _pass(tmp_path, monkeypatch, prev,
-                                   {"id": "TD 1", "slug": "td_1", "status": "error", "reason": "boom"})
-    assert (ok, err) == (0, 1)
-    assert st["status"] == "error" and st["last_ok_hash"] == "old" and st["last_ok_summary"] == {"name": "X"}
-    assert json.loads((data / "failures.jsonl").read_text().splitlines()[-1])["reason"] == "boom"
-
-
-def test_a_success_needing_the_wider_window_is_pending(tmp_path, monkeypatch):
-    res = {"id": "TD 1", "slug": "td_1", "status": "ok", "hash": "h", "dem": "cop30", "secs": 1,
-           "wide": "pending"}
-    (ok, err, pending), st, _ = _pass(tmp_path, monkeypatch, None, res)
-    assert (ok, err, pending) == (1, 0, {"td_1"}) and st["wide"] == "pending" and st["hash"] == "h"
-
-
-def test_a_failed_wider_window_keeps_the_normal_profile(tmp_path, monkeypatch):
-    out, data = tmp_path / "out", tmp_path / "data"
-    data.mkdir(parents=True)
-    prev = {"id": "TD 1", "status": "ok", "hash": "h", "wide": "pending"}
-    write_atomic(out / ".state" / "td_1.json", json.dumps(prev))
-    monkeypatch.setattr(cli, "_pool_results", lambda fn, jobs, workers: iter(
-        [{"id": "TD 1", "slug": "td_1", "status": "error", "reason": "no tile"}]))
-    ok, err, _, _ = cli._run_pass(data, out, [{"slug": "td_1", "id": "TD 1", "dem": "cop30"}], 1, wide=True)
-    st = cli._get_status(out, "td_1")
-    assert err == 1 and st["status"] == "ok" and st["wide"] == "pending"      # retried next run
-
-
-# ---- permanent errors
-def test_a_permanent_error_is_not_retried_until_the_inputs_change(tmp_path, monkeypatch):
-    from wgprofile.profile import inputs_hash
-    out, data = tmp_path / "out", tmp_path / "data"
-    data.mkdir(parents=True)
-    rec = {"slug": "td_1", "id": "TD 1", "status": "ok", "dem": "cop30", "coords": [[45.0, -17.0], [45.1, -17.1]],
-           "pp": {"lon": 45.05, "lat": -17.05}, "checkpoints": [], "meta": {}}
-    write_atomic(out / ".state" / "td_1.json", json.dumps({"id": "TD 1", "status": "error", "permanent": True,
-                                                         "hash": inputs_hash(rec), "reason": "NoDemData: 100%"}))
-    ran = []
-    monkeypatch.setattr(cli, "_run_pass", lambda d, o, todo, w, wide, filled=(): ran.append([r["slug"] for r in todo]) or (0, 0, set(), set()))
-    monkeypatch.setattr(cli, "_big_pass", lambda *a: 0)
-    assert cli.stage_calc(data, out, [rec], 1) == (0, 0) and ran == [[]]      # skipped, not a failure
-    moved = {**rec, "coords": [[45.0, -17.0], [45.2, -17.1]]}                # new inputs: try again
-    cli.stage_calc(data, out, [moved], 1)
-    assert ran[-1] == ["td_1"]
-
-
-def test_a_permanent_error_does_not_fail_the_run(tmp_path, monkeypatch):
-    (ok, err, _), st, _ = _pass(tmp_path, monkeypatch, None, {"id": "TD 1", "slug": "td_1", "status": "error",
-                                                              "reason": "NoDemData: 100% of the river has no DEM data",
-                                                              "permanent": True, "hash": "h"})
-    assert err == 0 and st["permanent"] and st["hash"] == "h"
-
-
 # ---- one run at a time
 def test_a_second_run_on_the_same_data_is_refused(tmp_path):
     with cli.RunLock(tmp_path):
@@ -163,3 +102,34 @@ def test_the_lock_is_released_when_a_run_fails(tmp_path):
         with cli.RunLock(tmp_path):
             sys.exit(2)
     assert not (tmp_path / "wgprofile.lock").exists()
+
+
+def test_the_published_copy_is_compressed_and_only_changed_files_are_redone(tmp_path):
+    import gzip
+    import os
+    out = tmp_path
+    (out / "rivers").mkdir()
+    (out / "rivers" / "r_1_1.json").write_text('{"a": 1}' * 500)
+    (out / "manifest.json").write_text('{"count": 1}')
+    (out / ".index.json").write_text("{}")                             # local only
+    g = cli.gz_mirror(out)
+    assert sorted(str(p.relative_to(g)) for p in g.rglob("*.json")) == ["manifest.json", "rivers/r_1_1.json"]
+    first = (g / "rivers" / "r_1_1.json").read_bytes()
+    assert gzip.decompress(first) == (out / "rivers" / "r_1_1.json").read_bytes() and len(first) < 100
+    t0 = (g / "rivers" / "r_1_1.json").stat().st_mtime_ns
+    cli.gz_mirror(out)                                                 # unchanged: not rewritten
+    assert (g / "rivers" / "r_1_1.json").stat().st_mtime_ns == t0
+    (out / "rivers" / "r_1_1.json").unlink()                           # gone: its copy goes too
+    cli.gz_mirror(out)
+    assert not (g / "rivers" / "r_1_1.json").exists()
+    # same contents, same bytes (no timestamp): rclone's checksums skip it
+    (out / "rivers" / "r_1_1.json").write_text('{"a": 1}' * 500)
+    os.utime(out / "rivers" / "r_1_1.json", None)
+    cli.gz_mirror(out)
+    assert (g / "rivers" / "r_1_1.json").read_bytes() == first
+
+
+def test_a_compressed_published_manifest_is_counted(monkeypatch):
+    import gzip
+    monkeypatch.setattr(cli.subprocess, "run", lambda cmd, **k: _Done(0, gzip.compress(b'{"count": 7858}', mtime=0)))
+    assert cli._published_count("r2:b/rivers/v1") == 7858
