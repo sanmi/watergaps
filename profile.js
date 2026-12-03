@@ -54,7 +54,7 @@
   // (each segment's relative elevation over the bed there) a line
   var TD_RED = '#d6452f', TD_SHADE = '#d6452f', LAND_LINE = '#5c5247';
   var css = `
-  #wgp { position:absolute; left:0; right:0; bottom:0; height:min(46vh, 430px); min-height:300px; box-sizing:border-box; z-index:3000;
+  #wgp { position:absolute; left:0; right:0; bottom:0; height:min(46vh, 430px); min-height:180px; box-sizing:border-box; z-index:3000;
     background:#fff; border-top:1px solid #ccc; box-shadow:0 -2px 10px rgba(0,0,0,.15);
     font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif; color:#191919; display:none; flex-direction:column;
     --river:#257de0; --land:#d8cfbf; --grid:#e6e4df; --t2:#666; }
@@ -74,6 +74,8 @@
   #wgp-rl .ctl { display:flex; flex-wrap:wrap; gap:6px; padding:6px 8px; border-bottom:1px solid #eee; }
   #wgp-rl .ctl input { flex:1 1 100%; box-sizing:border-box; padding:4px 6px; border:1px solid #ccc; border-radius:3px; font-size:12px; }
   #wgp-rl .ctl select { font-size:11px; padding:2px; border:1px solid #ccc; border-radius:3px; max-width:150px; }
+  #wgp-rl .ctl .inview { display:inline-flex; align-items:center; gap:3px; font-size:11px; color:#333; cursor:pointer; white-space:nowrap; }
+  #wgp-rl .ctl .inview input { margin:0; }
   #wgp-rl #wgp-rl-region { max-width:170px; }
   #wgp-rl .mini { font-size:11px; padding:1px 6px; border:1px solid #ccc; background:#fff; border-radius:3px; cursor:pointer; }
   #wgp-rl .rows { flex:1 1 auto; min-height:60px; overflow-y:auto; }
@@ -102,18 +104,45 @@
   #wgp .side { flex:1.1; display:flex; flex-direction:column; border-left:1px solid #eee; min-width:220px; min-height:0; overflow-y:auto; overflow-x:hidden; }
   #wgp svg { display:block; width:100%; font-size:10.5px; user-select:none; min-height:0; }
   #wgp svg text { fill:var(--t2); }
+  /* the TD IDs can be selected and copied (the chart under them can't: dragging there zooms) */
+  #wgp svg text.wgp-tdl { fill:#a8321f; font-size:10px; font-weight:600; cursor:text; user-select:text; -webkit-user-select:text; }
+  #wgp svg text.wgp-tdl::selection { fill:#fff; background:#a8321f; }
   #wgp .grid line { stroke:var(--grid); }
   #wgp .cap { font-size:11px; color:var(--t2); padding:2px 10px; }
   #wgp .legend { display:flex; gap:12px; flex-wrap:wrap; font-size:11px; padding:2px 10px 4px; color:#333; }
   #wgp .legend i { display:inline-block; width:14px; height:9px; margin-right:4px; vertical-align:-1px; border-radius:2px; }
   #wgp .tools { display:flex; align-items:center; gap:10px; font-size:11px; color:#333; padding:0 10px 2px; }
   #wgp .tools input[type=range] { width:220px; accent-color:#f47230; }
+  #wgp .tools > input[type=range] { flex:0 1 220px; min-width:90px; }
   #wgp .tools b { min-width:58px; display:inline-block; }
-  #wgp .tools .sp { flex:1; }
+  #wgp .tools .sp { flex:1 1 0; min-width:0; }
   #wgp .tools button { border:1px solid #ccc; background:#fff; border-radius:3px; padding:2px 8px; font-size:11px; cursor:pointer; }
   #wgp .tools button:hover { background:#f2f2f2; }
   #wgp #wgp-sea-row button { min-width:26px; font-weight:700; }
-  #wgp #wgp-sea-v { display:inline-block; min-width:150px; }
+  #wgp #wgp-sea-v { display:inline-block; min-width:125px; }
+  #wgp .tools > * { flex-shrink:0; white-space:nowrap; }
+  #wgp .tools > .zoom { display:inline-flex; align-items:center; gap:6px; }
+  #wgp .zoom .hint { color:#888; font-style:italic; white-space:nowrap; }
+  /* the slider gives way first; on a row too narrow for the hint too, the hint goes (never cut off) */
+  #wgp #wgp-sea-row { container-type:inline-size; }
+  @container (max-width: 600px) { #wgp .zoom .hint { display:none; } }
+  #wgp .zoom .grp { display:inline-flex; flex-shrink:0; }
+  #wgp .zoom .grp button { border-radius:0; margin-left:-1px; width:28px; height:22px; padding:0; display:inline-flex; align-items:center; justify-content:center; color:#333; }
+  #wgp .zoom .grp button:first-child { border-radius:3px 0 0 3px; margin-left:0; }
+  #wgp .zoom .grp button:last-child { border-radius:0 3px 3px 0; }
+  #wgp .zoom .grp button:disabled { color:#bbb; cursor:default; background:#fff; }
+  #wgp .keys { border:1px solid #ccc; background:#fff; border-radius:3px; padding:2px 7px; font-size:11px; cursor:pointer; color:#333; }
+  #wgp-keys { position:fixed; inset:0; z-index:100001; display:none; align-items:center; justify-content:center; background:rgba(0,0,0,.25); }
+  #wgp-keys.open { display:flex; }
+  #wgp-keys .box { background:#fff; border-radius:8px; box-shadow:0 6px 24px rgba(0,0,0,.25); padding:14px 18px 16px; min-width:340px;
+    font:12px/1.5 'Segoe UI',Tahoma,sans-serif; color:#191919; }
+  #wgp-keys .hd { display:flex; align-items:center; margin-bottom:6px; } #wgp-keys .hd b { font-size:14px; flex:1; }
+  #wgp-keys .hd button { border:0; background:none; font-size:16px; color:#888; cursor:pointer; }
+  #wgp-keys h4 { margin:10px 0 4px; font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:#777; }
+  #wgp-keys table { border-collapse:collapse; } #wgp-keys td { padding:2px 14px 2px 0; vertical-align:top; }
+  #wgp-keys td:first-child { white-space:nowrap; }
+  #wgp-keys kbd { display:inline-block; min-width:14px; text-align:center; padding:0 5px; border:1px solid #ccc; border-bottom-width:2px;
+    border-radius:4px; background:#f7f7f7; font:11px/1.6 ui-monospace,Menlo,monospace; }
   #wgp-toast { position:fixed; left:50%; transform:translateX(-50%); z-index:100000; background:#222; color:#fff; font-size:12px;
     padding:7px 12px; border-radius:6px; box-shadow:0 2px 10px rgba(0,0,0,.25); display:none; gap:10px; align-items:center; }
   #wgp-resize { position:absolute; left:0; right:0; top:-4px; height:8px; cursor:ns-resize; z-index:2; }
@@ -143,26 +172,34 @@
       <h2 id="wgp-title">River profile</h2><span class="sub" id="wgp-sub"></span><span class="sp"></span>
       <button id="wgp-share" title="Copy a link to this river as you see it: sea level, profile zoom, river list, tray height and units">🔗 Copy link</button>
       <span class="seg" id="wgp-units"><button data-v="m" class="on">m</button><button data-v="ft">ft</button></span>
-      <button class="x" id="wgp-close" title="Close">✖</button>
+      <button class="keys" id="wgp-keysbtn" title="Keyboard shortcuts and mouse tips (?)">⌨ ?</button>
+      <button class="x" id="wgp-close" title="Close (Esc)">✖</button>
     </header>
     <div class="body">
       <div class="main">
         <div class="legend" id="wgp-legend"></div>
         <div class="tools" id="wgp-sea-row">
           <span>Sea level</span>
-          <button id="wgp-sea-dn" aria-label="Lower the sea level" data-tip="Lower the sea level by 10 (Shift: by 1)">−</button>
+          <button id="wgp-sea-dn" aria-label="Lower the sea level" data-tip="Lower the sea level by 10 (Shift: by 1). Keys: ↓, Shift+↓">−</button>
           <input type="range" id="wgp-sea" min="0" max="500" step="0.1" value="0">
-          <button id="wgp-sea-up" aria-label="Raise the sea level" data-tip="Raise the sea level by 10 (Shift: by 1)">+</button>
+          <button id="wgp-sea-up" aria-label="Raise the sea level" data-tip="Raise the sea level by 10 (Shift: by 1). Keys: ↑, Shift+↑">+</button>
           <b id="wgp-sea-v"></b>
           <span class="sp"></span>
-          <button class="wgp-zoomout" title="Show the whole river (or double-click the chart)" style="display:none">Zoom out</button>
+          <span class="zoom">
+            <span class="hint" id="wgp-zhint">Drag over the chart to zoom</span>
+            <span class="grp">
+              <button id="wgp-zin" aria-label="Zoom in" title="Zoom in (or drag across the profile)"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.8" fill="none" stroke="currentColor" stroke-width="1.6"/><line x1="10" y1="10" x2="14.5" y2="14.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M4.2 6.5h4.6M6.5 4.2v4.6" stroke="currentColor" stroke-width="1.5"/></svg></button>
+              <button id="wgp-zout" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.8" fill="none" stroke="currentColor" stroke-width="1.6"/><line x1="10" y1="10" x2="14.5" y2="14.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M4.2 6.5h4.6" stroke="currentColor" stroke-width="1.5"/></svg></button>
+              <button class="wgp-zoomout" id="wgp-zall" aria-label="Whole river" title="The whole river (or double-click the profile)"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+            </span>
+          </span>
         </div>
-        <svg id="wgp-prof" style="flex:1 1 auto;min-height:120px"></svg>
+        <svg id="wgp-prof" style="flex:1 1 auto;min-height:80px"></svg>
         <div class="tip" id="wgp-tip"></div>
       </div>
       <div class="side">
         <div class="cap" id="wgp-xs-title" style="padding-top:6px">Cross-section</div>
-        <svg id="wgp-xs" style="flex:1 0 130px;min-height:130px"></svg>
+        <svg id="wgp-xs" style="flex:1 0 90px;min-height:90px"></svg>
         <div class="cap" id="wgp-foot" style="padding-bottom:6px"></div>
       </div>
     </div>`;
@@ -217,6 +254,7 @@
 
   // ------------------------------------------------------------ state
   var D = null, ft = false, view = null, trayH = null;
+  var TRAY_MIN = 180;   // px: the header, the sea row and a profile still worth reading (the legend goes first)
   var restore = null;   // a shared link's view ({x}) waiting for its river to load
   var NS = 'http://www.w3.org/2000/svg';
   function el(tag, attrs, parent) { var e = document.createElementNS(NS, tag); for (var k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
@@ -241,6 +279,9 @@
   function open(id, st) {
     if (!id) return;
     var my = ++seq; currentId = id; restore = st || null;
+    // each river starts with the sea at today's level, unless its link (or Back to it) says otherwise
+    sea.set = !!(st && st.sea != null);
+    if (sea.set) sea.level = st.sea;
     ensureMapLayer();
     syncList();
     root.classList.add('open');
@@ -259,7 +300,7 @@
       document.getElementById('wgp-title').textContent = riverName(m.RIVER_NAME || m.NAME, null, m.MAIN_RIV_NAME) + ' — river profile';
       setSub();
       document.getElementById('wgp-foot').innerHTML = 'Elevation: ' + esc(d.dem) + '. River line: the TD dataset\'s stream (' + esc(d.id) + '). ' +
-        'Drag on either chart to zoom, double-click to reset.';
+        'Drag across the profile to zoom in, double-click for the whole river; ? for the keys.';
       seaRiver();
       drawMapRiver(); requestAnimationFrame(function () { drawAll(); fitMap(); });
     }).catch(function (e) {
@@ -313,7 +354,7 @@
     if (!mapSrc || typeof map === 'undefined' || !D) return;
     var a = nearestIdx(view[0]), b = nearestIdx(view[1]);
     var coords = []; for (var i = a; i <= b; i++) coords.push(ol.proj.fromLonLat([D.lon[i], D.lat[i]]));
-    map.getView().fit(ol.extent.boundingExtent(coords), { padding: mapPad(), duration: 400, maxZoom: 13 });
+    ourMove(); map.getView().fit(ol.extent.boundingExtent(coords), { padding: mapPad(), duration: 400, maxZoom: 13 });
   }
   var hoverDot = null, hoverXs = null;
   function mapHover(i, row) {
@@ -330,7 +371,7 @@
   // show the sea over the river bed and the ground.
   // level: m asl. It starts at today's sea level (0), or at the river's lowest point when that is
   // below it (Chott Melrhir: -30 m), so nothing is flooded until you raise it; min: that
-  // floor; set: you (or a link) chose the level, which then carries over from river to river.
+  // floor; set: you (or a link) chose the level, for this river (the next one starts at its floor).
   var sea = { level: 0, min: 0, set: false, top: 500, layer: null, raf: 0 };
   var SEA_ELEV = ['-', ['+', ['*', 255 * 256, ['band', 1]], ['+', ['*', 255, ['band', 2]], ['*', 255 / 256, ['band', 3]]]], 32768];  // Terrarium
   function seaLayer() {
@@ -399,6 +440,21 @@
       ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (e) { btn.addEventListener(e, stop); });
       btn.addEventListener('click', function (ev) { if (ev.detail === 0) step1(ev); });   // the keyboard (Enter / Space)
     });
+    // ↑ / ↓: the same steps as − / + (Shift: 1). On the slider itself too (its own arrows
+    // would move it by its 0.1 m step); elsewhere while a river is open, but not in a text
+    // box, a menu or the map (its arrows pan it).
+    var seaKey = function (ev) {
+      var d = { ArrowUp: 1, ArrowDown: -1, ArrowRight: 1, ArrowLeft: -1 }[ev.key];
+      if (!d || ev.metaKey || ev.ctrlKey || ev.altKey) return false;
+      ev.preventDefault(); setSea(sea.level + d * (ev.shiftKey ? 1 : 10) * (ft ? 0.3048 : 1)); return true;
+    };
+    sl.addEventListener('keydown', seaKey);
+    document.addEventListener('keydown', function (ev) {
+      if (!D || !root.classList.contains('open') || (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown')) return;
+      var t = ev.target;
+      if (t && (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || t.isContentEditable || (t.closest && t.closest('.ol-viewport')))) return;
+      seaKey(ev);
+    });
     var q = C.parseLink(location.search).sea;
     if (q != null) { sea.level = q; sea.set = true; sea.top0 = q; }
     seaApply(true);
@@ -456,7 +512,7 @@
   }
   function interact(svg, top, base) {
     var sel = el('rect', { y: top, height: Math.max(0, base - top), fill: '#666', 'fill-opacity': 0.12, visibility: 'hidden' }, svg);
-    var hit = el('rect', { x: M.l, y: top, width: Math.max(0, W - M.l - M.r), height: Math.max(0, base - top), fill: 'transparent', style: 'cursor:crosshair' }, svg);
+    var hit = el('rect', { x: M.l, y: top, width: Math.max(0, W - M.l - M.r), height: Math.max(0, base - top), fill: 'transparent', style: 'cursor:zoom-in' }, svg);
     var drag = null;
     var pxOf = function (ev) { return ev.clientX - svg.getBoundingClientRect().left; };
     hit.addEventListener('mousemove', function (ev) {
@@ -473,8 +529,11 @@
     });
     hit.addEventListener('dblclick', zoomOut);
   }
+  // The zoom buttons, and the hint: how to zoom while the whole river shows, how to get back once zoomed.
   function setZoomOut(full) {
-    document.querySelectorAll('.wgp-zoomout').forEach(function (b) { b.style.display = full ? 'none' : ''; });
+    document.getElementById('wgp-zout').disabled = full;
+    document.getElementById('wgp-zall').disabled = full;
+    document.getElementById('wgp-zhint').textContent = full ? 'Drag over the chart to zoom' : 'Double-click: whole river';
   }
 
   function drawProfile() {
@@ -501,6 +560,22 @@
     hi = Math.max(hi, sea.level);
     var pad = (hi - lo) * 0.07 || 10; lo -= pad; hi += pad;
     X = function (s) { return M.l + (s - view[0]) / (view[1] - view[0]) * (W - M.l - M.r); };
+    // the TD reaches' IDs, above the chart (up to 3 rows; the top margin grows to fit them)
+    var REACHES = (D.td && D.td.reaches) || [], LROW = 12;
+    var meas = el('text', { class: 'wgp-tdl', visibility: 'hidden' }, svg);
+    var width = function (t) { meas.textContent = t; return meas.getComputedTextLength(); };
+    var LABELS = C.placeLabels(REACHES.filter(function (r) { return r.to >= view[0] && r.from <= view[1]; }).map(function (r) {
+      var name = C.tdName(r.id), last = name.split('-').pop().trim();
+      return { x: X((Math.max(r.from, view[0]) + Math.min(r.to, view[1])) / 2), full: name, short: 'TD ' + last, r: r };
+    }), width, H < 150 ? 1 : H < 220 ? 2 : 3, 8, M.l, W - M.r);   // fewer rows on a short chart
+    meas.remove();
+    M.t = 12 + (LABELS.length ? (1 + Math.max.apply(null, LABELS.map(function (l) { return l.row; }))) * LROW : 0);
+    LABELS.forEach(function (l) {
+      var r = l.item.r;
+      el('text', { class: 'wgp-tdl', x: l.x, y: M.t - 4 - l.row * LROW,
+        'data-tip': 'TD ' + C.tdName(r.id) + ': km ' + Math.round(r.from).toLocaleString() + '–' + Math.round(r.to).toLocaleString() +
+          ' from the source' + (r.pp != null ? ', pour point at km ' + Math.round(r.pp).toLocaleString() : '') }, svg).textContent = l.text;
+    });
     Y = function (v) { return M.t + (1 - (v - lo) / (hi - lo)) * (H - M.t - M.b); };
     var base = H - M.b;
     var g = el('g', { class: 'grid' }, svg);
@@ -516,7 +591,6 @@
     el('rect', { x: M.l, y: 0, width: Math.max(0, W - M.l - M.r), height: H }, cp);
     var plot = el('g', { 'clip-path': 'url(#wgp-clip)' }, svg);
     // the TD reaches, shaded the full height (at least 3 px wide, so a short one shows)
-    var REACHES = (D.td && D.td.reaches) || [];
     REACHES.forEach(function (r) {
       var a = X(r.from), b = X(r.to); if (b - a < 3) { var c = (a + b) / 2; a = c - 1.5; b = c + 1.5; }
       el('rect', { x: a, y: M.t, width: b - a, height: base - M.t, fill: TD_SHADE, 'fill-opacity': 0.12 }, plot);
@@ -639,7 +713,7 @@
     });
     window.addEventListener('mousemove', function (e) {
       if (!drag) return;
-      root.style.height = Math.max(260, Math.min(window.innerHeight * 0.85, drag.h + (drag.y - e.clientY))) + 'px';
+      root.style.height = Math.max(TRAY_MIN, Math.min(window.innerHeight * 0.85, drag.h + (drag.y - e.clientY))) + 'px';
     });
     window.addEventListener('mouseup', function () {
       if (!drag) return;
@@ -687,8 +761,46 @@
     }, 200);
   })();
   document.getElementById('wgp-close').onclick = function () { close(); };
+  // ---- ? : the keys and mouse tips (⌨ ? in the tray's header)
+  var keysPanel = document.createElement('div'); keysPanel.id = 'wgp-keys';
+  keysPanel.innerHTML = '<div class="box" role="dialog" aria-label="Keyboard shortcuts"><div class="hd"><b>Keys and mouse</b><button aria-label="Close">✖</button></div>' +
+    '<table>' +
+    '<tr><td colspan="2"><h4>Rivers</h4></td></tr>' +
+    '<tr><td><kbd>]</kbd> or <kbd>N</kbd></td><td>Next river in the list</td></tr>' +
+    '<tr><td><kbd>[</kbd> or <kbd>P</kbd></td><td>Previous river in the list</td></tr>' +
+    '<tr><td><kbd>Esc</kbd></td><td>Close the profile</td></tr>' +
+    '<tr><td><kbd>/</kbd></td><td>Search the map</td></tr>' +
+    '<tr><td><kbd>?</kbd></td><td>This list</td></tr>' +
+    '<tr><td colspan="2"><h4>Sea level</h4></td></tr>' +
+    '<tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>Raise / lower by 10 m (10 ft in feet)</td></tr>' +
+    '<tr><td><kbd>Shift</kbd> + <kbd>↑</kbd> <kbd>↓</kbd></td><td>By 1</td></tr>' +
+    '<tr><td colspan="2"><h4>Profile</h4></td></tr>' +
+    '<tr><td>Drag across it</td><td>Zoom in to that stretch</td></tr>' +
+    '<tr><td>Double-click</td><td>The whole river</td></tr>' +
+    '<tr><td>Hover</td><td>Heights there, its cross-section, and the spot on the map</td></tr>' +
+    '<tr><td>Drag the tray\'s top edge</td><td>Make the tray taller or shorter</td></tr></table></div>';
+  document.body.appendChild(keysPanel);
+  function keysShow(on) { keysPanel.classList.toggle('open', on); }
+  keysPanel.addEventListener('click', function (e) { if (e.target === keysPanel || e.target.closest('.hd button')) keysShow(false); });
+  document.getElementById('wgp-keysbtn').onclick = function () { keysShow(true); };
+  document.addEventListener('keydown', function (e) {   // first (capture): Esc closes this, not the tray
+    if (keysPanel.classList.contains('open') && (e.key === 'Escape' || e.key === '?')) { e.preventDefault(); e.stopImmediatePropagation(); keysShow(false); return; }
+    if (e.key !== '?' || e.metaKey || e.ctrlKey || e.altKey || (e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName))) return;
+    if (!root.classList.contains('open') && !rl.classList.contains('open')) return;
+    e.preventDefault(); keysShow(true);
+  }, true);
   function zoomOut() { if (!D) return; view = [D.s_km[0], D.s_km[D.s_km.length - 1]]; drawProfile(); fitMap(); }
   document.querySelectorAll('.wgp-zoomout').forEach(function (b) { b.onclick = zoomOut; });
+  // 🔍+ / 🔍−: twice / half as close, around the middle of the stretch shown (kept within the river)
+  function zoomBy(f) {
+    if (!D) return;
+    var a = D.s_km[0], b = D.s_km[D.s_km.length - 1], c = (view[0] + view[1]) / 2, half = Math.max(0.5, (view[1] - view[0]) * f / 2);
+    if (2 * half >= b - a) { view = [a, b]; }
+    else { var lo = Math.max(a, Math.min(b - 2 * half, c - half)); view = [lo, lo + 2 * half]; }
+    drawProfile(); fitMap();
+  }
+  document.getElementById('wgp-zin').onclick = function () { zoomBy(0.5); };
+  document.getElementById('wgp-zout').onclick = function () { zoomBy(2); };
   // Redraw whenever the tray's size settles or changes (first open, window resize).
   var rafId = 0;
   new ResizeObserver(function () {
@@ -701,7 +813,7 @@
     new ResizeObserver(function () {
       if (!root.classList.contains('open')) return;
       var tighter = root.classList.contains('tighter');
-      var need = main.scrollHeight - Math.max(0, prof.getBoundingClientRect().height - 120) + (tighter ? LEGEND : 0);
+      var need = main.scrollHeight - prof.getBoundingClientRect().height + 120 + (tighter ? LEGEND : 0);   // with a 120 px profile
       root.classList.toggle('tighter', need > main.clientHeight + 2);
     }).observe(main);
   })();
@@ -719,14 +831,14 @@
   function applyLinkUi() {   // called once the river list exists
     var q = new URLSearchParams(location.search);
     var h = +q.get('h');
-    if (h) { trayH = Math.max(260, Math.min(window.innerHeight * 0.85, h)); root.style.height = trayH + 'px'; }
+    if (h) { trayH = Math.max(TRAY_MIN, Math.min(window.innerHeight * 0.85, h)); root.style.height = trayH + 'px'; }
     if (q.get('u') === 'ft') { var b = document.querySelector('#wgp-units button[data-v=ft]'); if (b) b.click(); }
     if (q.get('list') === '1') {
       // the sender's filters for this visit. A drawn region only exists in the browser
       // that drew it; a link carries its shape (rg).
       RL.st.region = /^(c|r):/.test(q.get('area') || '') ? q.get('area') : '';
       if (/^r:/.test(RL.st.region) && q.get('rg')) RL.st.region = importRegion(RL.st.region.slice(2), q.get('rg'));
-      RL.st.sort = SORTS[q.get('sort')] ? q.get('sort') : 'name';
+      RL.st.sort = SORTS[q.get('sort')] ? q.get('sort') : SORT0;
       var so = document.getElementById('wgp-rl-sort'); if (so) so.value = RL.st.sort;
       var t = setInterval(function () {   // once the map is there (the list shifts it over)
         if (typeof map === 'undefined' || !map.getView) return;
@@ -742,7 +854,7 @@
       st.list = 1;
       if (RL.st.region) st.area = RL.st.region;
       var rg = regionParam(RL.st.region); if (rg) st.rg = rg;
-      if (RL.st.sort && RL.st.sort !== 'name') st.sort = RL.st.sort;
+      if (RL.st.sort && RL.st.sort !== SORT0) st.sort = RL.st.sort;
     }
     if (trayH) st.h = Math.round(root.getBoundingClientRect().height);   // only a height you chose
     if (ft) st.u = 'ft';
@@ -765,6 +877,43 @@
   function hidePopup() {
     if (typeof overlay !== 'undefined' && overlay.setPosition) overlay.setPosition(undefined);
   }
+  // The page's info popup pans itself into the map, but the tray lies over the map's bottom,
+  // so a popup opened low down goes under it. Once it has opened (after the page's own pan),
+  // it is kept above the tray: no taller than the room there (it scrolls), and the map
+  // panned up so it shows.
+  (function () {
+    var tries = 0, t = setInterval(function () {
+      if (typeof overlay === 'undefined' || !overlay.on || typeof map === 'undefined') { if (++tries > 100) clearInterval(t); return; }
+      clearInterval(t);
+      var timer = 0, el = overlay.getElement();
+      overlay.on('change:position', function () {
+        clearTimeout(timer); if (el) el.style.maxHeight = '';
+        if (overlay.getPosition()) timer = setTimeout(settled, 60);
+      });
+      // after the page's own pan to the popup (an animation of up to a second): a pan started
+      // during it is lost when it ends
+      function settled() {
+        var t0 = Date.now();
+        (function wait() {
+          if (map.getView().getAnimating() && Date.now() - t0 < 2500) { timer = setTimeout(wait, 50); return; }
+          clearTray();
+        })();
+      }
+      function clearTray() {
+        if (!el || !overlay.getPosition() || !root.classList.contains('open')) return;
+        var m = map.getTargetElement().getBoundingClientRect(), trayTop = root.getBoundingClientRect().top - 8;
+        var room = trayTop - (m.top + 10);
+        if (room < 120) return;                                      // a tray filling the map: leave it be
+        el.style.maxHeight = Math.min(400, room) + 'px';
+        var r = el.getBoundingClientRect(), dy = r.bottom - trayTop;
+        if (dy <= 0) return;
+        dy = Math.min(dy, r.top - (m.top + 10));                     // not off the top
+        if (dy <= 0) return;
+        var v = map.getView(), c = v.getCenter();
+        ourMove(); v.animate({ center: [c[0], c[1] - dy * v.getResolution()], duration: 250 });
+      }
+    }, 200);
+  })();
   var riverParam = new URLSearchParams(location.search).get('river');
   if (riverParam) setTimeout(function () { open(riverParam, linkState()); }, 0);   // once the whole script has run (the list's state below)
 
@@ -774,26 +923,32 @@
   // currently filtered and sorted.
   var CONT = { AF: 'Africa', AS: 'Asia', EU: 'Europe', NA: 'North America', SA: 'South America', OC: 'Oceania', AN: 'Antarctica', AU: 'Australia', 'AU-WPAC': 'Australia & W. Pacific' };
   var SORTS = {
-    name: function (a, b) { return a.title.localeCompare(b.title) || a.id.localeCompare(b.id); },
+    name: function (a, b) { return a.nr - b.nr || a.title.localeCompare(b.title) || a.id.localeCompare(b.id); },   // named first
     region: function (a, b) { return a.region.localeCompare(b.region) || a.title.localeCompare(b.title); },
     km: function (a, b) { return (b.len_km || 0) - (a.len_km || 0); },
+    tds: function (a, b) { return (b.tds || 0) - (a.tds || 0) || (b.len_km || 0) - (a.len_km || 0); },
     drop: function (a, b) { return (b.drop || 0) - (a.drop || 0); },
     grad: function (a, b) { return (b.grad || 0) - (a.grad || 0); },
     ns: function (a, b) { return (b.lat || 0) - (a.lat || 0); },
     we: function (a, b) { return (a.lon || 0) - (b.lon || 0); },
   };
-  var RL = { rows: null, loading: null, shown: [], st: { q: '', region: '', sort: 'name' } };
+  // Defaults: every river, longest first (the ones people know open the list), not only those
+  // in the map view. What you choose is kept in this browser.
+  var SORT0 = 'km';
+  var RL = { rows: null, loading: null, shown: [], view: null, st: { q: '', region: '', sort: SORT0, inview: false } };
   try { var saved = JSON.parse(localStorage.getItem('wgp-rivers-list') || 'null'); if (saved) RL.st = Object.assign(RL.st, saved, { q: '' }); } catch (e) {}
-  if (!SORTS[RL.st.sort]) RL.st.sort = 'name';
+  if (!SORTS[RL.st.sort]) RL.st.sort = SORT0;
   var rl = document.createElement('div'); rl.id = 'wgp-rl';
   rl.innerHTML = '<div class="hd"><b>Rivers</b><span class="k" id="wgp-rl-n"></span><span class="sp"></span><button id="wgp-rl-x" title="Close the list">✖</button></div>' +
     '<div class="ctl"><input id="wgp-rl-q" type="search" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" placeholder="Search river or basin (e.g. Mangoky)…">' +
     '<select id="wgp-rl-region" title="Area: which rivers to list"></select>' +
     '<button id="wgp-rl-regshare" class="mini" title="Copy a link to this region (its name and shape), to share it" style="display:none">🔗</button>' +
     '<button id="wgp-rl-regdel" class="mini" title="Delete this saved region" style="display:none">✕</button>' +
-    '<select id="wgp-rl-sort" title="Sort"><option value="name">Sort: name</option><option value="region">Sort: region</option>' +
-    '<option value="km">Sort: length</option><option value="drop">Sort: elevation drop</option><option value="grad">Sort: gradient</option>' +
+    '<select id="wgp-rl-sort" title="Sort"><option value="km">Sort: longest first</option><option value="tds">Sort: most watergaps</option>' +
+    '<option value="name">Sort: name</option><option value="region">Sort: region</option>' +
+    '<option value="drop">Sort: elevation drop</option><option value="grad">Sort: gradient</option>' +
     '<option value="ns">Sort: north → south</option><option value="we">Sort: west → east</option></select>' +
+    '<label class="inview" title="List only the rivers that cross the part of the map you are looking at. The list follows as you pan and zoom (but not when opening a river moves the map)."><input type="checkbox" id="wgp-rl-inview">In map view</label>' +
     '</div>' +
     '<div class="ctl" id="wgp-rl-drawhint" style="display:none"><span style="flex:1 1 auto">✏ Click on the map to outline the region; <b>double-click</b> to finish.</span><button id="wgp-rl-drawcancel" class="mini">Cancel (Esc)</button></div>' +
     '<div class="ctl" id="wgp-rl-saverow" style="display:none"><span class="k" style="flex:1 1 100%">Name the region you drew:</span>' +
@@ -817,7 +972,7 @@
     }).then(function (j) {
       var rows = j.rivers || [];
       rows.forEach(function (r) {
-        r.title = title(r);
+        r.title = title(r); r.nr = C.nameRank(r.title);
         r.region = [CONT[r.cont] || r.cont, r.basin ? r.basin + ' basin' : null].filter(Boolean).join(' · ');
         r.hay = searchText(r.title + ' ' + r.region + ' ' + r.id + ' ' + (r.main || ''));
       });
@@ -829,10 +984,11 @@
   }
   function listed(filters) {
     var st = filters === false ? { q: RL.st.q, region: '', sort: RL.st.sort } : RL.st, q = searchText(st.q.trim());
-    var area = areaOf(st.region);
+    var area = areaOf(st.region), v = st.inview ? RL.view : null;
     var out = (RL.rows || []).filter(function (r) {
       if (q && r.hay.indexOf(q) < 0) return false;
       if (area && !area.test(r)) return false;
+      if (v && !C.inView(r, v)) return false;
       return true;
     });
     return out.sort(SORTS[st.sort] || SORTS.name);
@@ -915,7 +1071,7 @@
   }
   function fitBox(b) {
     var e = ol.proj.transformExtent(b, 'EPSG:4326', 'EPSG:3857');
-    map.getView().fit(e, { padding: [90, 70, (root.classList.contains('open') ? root.clientHeight : 0) + 30, 60], duration: 400 });
+    ourMove(); map.getView().fit(e, { padding: [90, 70, (root.classList.contains('open') ? root.clientHeight : 0) + 30, 60], duration: 400 });
   }
   function renderAreaOptions() {
     if (!RL.rows) return;
@@ -944,7 +1100,10 @@
     showRegionOutline(a && a.region);
     saveListState(); renderAreaOptions(); renderList(); syncList(true);
   }
-  function filterLabel() { var a = areaOf(RL.st.region); return a ? a.label : ''; }
+  function filterLabel() {
+    var a = areaOf(RL.st.region);
+    return [a ? a.label : '', RL.st.inview ? 'the map view' : ''].filter(Boolean).join(' and ');
+  }
   // A row: name and length; region and the rest of the summary (drop, gradient, where
   // it ends, TDs). Whatever doesn't fit the row's width is left off, last first.
   function rowHtml(r, i) {
@@ -979,7 +1138,7 @@
     document.getElementById('wgp-rl-n').textContent = RL.shown.length === RL.rows.length ? RL.rows.length.toLocaleString() : RL.shown.length.toLocaleString() + ' of ' + RL.rows.length.toLocaleString();
     var box = document.getElementById('wgp-rl-rows');
     // Rivers the area filter hides (that match the search): offer to show them.
-    var hidden = RL.st.region ? listed(false).length - RL.shown.length : 0;
+    var hidden = RL.st.region || RL.st.inview ? listed(false).length - RL.shown.length : 0;
     RL.tail = hidden > 0 ? '<div class="row more" style="cursor:pointer;color:#257de0;font-weight:600" data-act="showall">' + hidden + ' more ' +
       (RL.st.q.trim() ? 'match' + (hidden === 1 ? 'es' : '') + ' ' : '') + 'outside ' + esc(filterLabel()) + ' — show all</div>' : '';
     if (!RL.shown.length) {
@@ -1053,7 +1212,7 @@
     var id = new URLSearchParams(location.search).get('river');
     if (id) { hidePopup(); open(id, linkState()); } else close(true);
   });
-  function saveListState() { try { localStorage.setItem('wgp-rivers-list', JSON.stringify({ region: RL.st.region, sort: RL.st.sort })); } catch (e) {} }
+  function saveListState() { try { localStorage.setItem('wgp-rivers-list', JSON.stringify({ region: RL.st.region, sort: RL.st.sort, inview: RL.st.inview })); } catch (e) {} }
   rlBtn.addEventListener('click', function () { showList(true); });
   document.getElementById('wgp-rl-x').addEventListener('click', function () { showList(false); });
   document.getElementById('wgp-listbtn').addEventListener('click', function () { showList(!rl.classList.contains('open')); });
@@ -1062,7 +1221,7 @@
   document.getElementById('wgp-next').addEventListener('click', function () { step(1); });
   document.getElementById('wgp-rl-rows').addEventListener('click', function (ev) {
     if (ev.target.closest('[data-act=showall]')) {
-      RL.st.region = '';
+      RL.st.region = ''; RL.st.inview = false; rlInview.checked = false; showRegionOutline(null);
       renderAreaOptions(); saveListState(); renderList(); syncList(true); return;
     }
     var row = ev.target.closest('.row[data-i]'); if (row) go(RL.shown[+row.dataset.i].id);
@@ -1077,6 +1236,32 @@
     clearTimeout(rlT);
     rlT = setTimeout(function () { RL.st.q = rlQ.value; renderList(); syncList(true); }, 150);
   });
+  // ---- In map view: the list keeps to the rivers crossing what the map shows. It follows your
+  // own panning and zooming; moves the page makes itself (opening a river, choosing an area) are
+  // left out, or ◀ ▶ would reshuffle the list under you.
+  var rlInview = document.getElementById('wgp-rl-inview'), ourMoveUntil = 0;
+  function ourMove() { ourMoveUntil = Date.now() + 1500; }
+  function mapView() {
+    if (typeof map === 'undefined' || !map.getView || !map.getSize()) return null;
+    var e = ol.proj.transformExtent(map.getView().calculateExtent(map.getSize()), 'EPSG:3857', 'EPSG:4326');
+    return C.viewBox(e[0], e[1], e[2], e[3]);
+  }
+  rlInview.checked = !!RL.st.inview;
+  rlInview.addEventListener('change', function () {
+    RL.st.inview = rlInview.checked; if (RL.st.inview) RL.view = mapView();
+    saveListState(); renderList(); syncList(true);
+  });
+  var ivTries = 0, ivT = setInterval(function () {
+    if (typeof map === 'undefined' || !map.on || !map.getSize()) { if (++ivTries > 100) clearInterval(ivT); return; }
+    clearInterval(ivT);
+    RL.view = mapView();
+    map.on('moveend', function () {
+      if (Date.now() < ourMoveUntil) return;
+      RL.view = mapView();
+      if (RL.st.inview && RL.rows) { renderList(); syncList(true); }
+    });
+    if (RL.st.inview && RL.rows) { renderList(); syncList(true); }
+  }, 200);
   var rlSort = document.getElementById('wgp-rl-sort');
   rlSort.value = RL.st.sort;
   rlSort.addEventListener('change', function () { RL.st.sort = rlSort.value; saveListState(); renderList(); syncList(true); });

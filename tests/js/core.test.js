@@ -122,4 +122,32 @@ test('TDs on a river: segments from the source, the reach at a km', () => {
   assert.equal(C.reachAt(td, 19, 1.5).id, '7 - 1 - 3 - Poss TD');            // near enough to point at
   assert.deepEqual(C.segments(null), []);
   assert.equal(C.tdName('70814357 - 18 - 15 - Poss TD'), '70814357 - 18 - 15');
+  assert.equal(C.tdName('Poss TD - 60001814 - 1 - 1'), '60001814 - 1 - 1');
+});
+
+test('TD labels: centred on their reach, a second row when they collide, short when nothing else fits', () => {
+  const w = (s) => s.length * 5;                                    // 5 px a character
+  const L = C.placeLabels([{ x: 100, full: 'AAAAAAAAAA', short: 'A' }, { x: 120, full: 'BBBBBBBBBB', short: 'B' },
+                           { x: 140, full: 'CCCCCCCCCC', short: 'C' }, { x: 990, full: 'DDDDDDDDDD', short: 'D' }], w, 2, 4, 0, 1000);
+  const by = Object.fromEntries(L.map((l) => [l.item.full[0], l]));
+  assert.deepEqual([by.A.text, by.A.x, by.A.row], ['AAAAAAAAAA', 75, 0]);
+  assert.deepEqual([by.B.text, by.B.row], ['BBBBBBBBBB', 1]);          // collides with A: the next row
+  assert.deepEqual([by.C.text, by.C.row], ['C', 0]);                   // no room in full: short, where it fits
+  assert.equal(by.D.x, 950);                                           // kept within the chart
+});
+
+test('the map view: which rivers cross it, also across the antimeridian', () => {
+  const amur = { lon: 127, lat: 50, bb: [108.5, 42.4, 140.6, 53.6] };
+  assert.equal(C.inView(amur, [130, 45, 135, 48]), true);                    // its midpoint is off-screen, it isn't
+  assert.equal(C.inView(amur, [10, 45, 20, 48]), false);
+  assert.equal(C.inView({ lon: 5, lat: 5 }, [0, 0, 10, 10]), true);           // no extent: its midpoint
+  assert.equal(C.inView(amur, null), true);
+  assert.deepEqual(C.viewBox(170, 0, 190, 10), [170, 0, -170, 10]);           // spans the antimeridian
+  assert.equal(C.inView({ bb: [-179, 1, -178, 2] }, C.viewBox(170, 0, 190, 10)), true);
+  assert.equal(C.inView({ bb: [100, 1, 101, 2] }, C.viewBox(170, 0, 190, 10)), false);
+  assert.deepEqual(C.viewBox(-300, -80, 300, 80), [-180, -80, 180, 80]);
+});
+
+test('the name sort puts named rivers first, then tributaries, then numbers', () => {
+  assert.deepEqual(['Amur', 'Tributary of the Nile', '60001814 - 1 - 195', 'Unnamed river'].map(C.nameRank), [0, 1, 2, 2]);
 });

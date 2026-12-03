@@ -92,13 +92,13 @@ test('the sea level: - / + by 10 (Shift: 1), never below today, a slider above t
 test('a link opens the river at its sea level and zoom', async ({ page }) => {
   await page.goto(url(R1, '&sea=150&x=10.0,40.0'));
   await expect(page.locator('#wgp-sea')).toHaveValue('150');
-  await expect(page.locator('.wgp-zoomout')).toBeVisible();                // zoomed in
+  await expect(page.locator('#wgp-zall')).toBeEnabled();                  // zoomed in
   const q = await copied(page);
   expect([q.get('sea'), q.get('x')]).toEqual(['150', '10.0,40.0']);
 });
 
 test('▶ and P step through the list (sorted by name); Esc closes the tray', async ({ page }) => {
-  await page.goto(url(R1, '&list=1'));
+  await page.goto(url(R1, '&list=1&sort=name'));
   const title = page.locator('#wgp-title');
   await expect(title).toHaveText('Down River — river profile');                    // 2nd of 3 by name
   await page.locator('#wgp-next').click();
@@ -227,6 +227,17 @@ test('a copied link carries the tray height only once you have set it', async ({
   expect(+(await copied(page)).get('h')).toBeGreaterThan(300);
 });
 
+test('the tray goes down to 180 px; the legend gives way first', async ({ page }) => {
+  await page.goto(url(R1));
+  await expect(page.locator('#wgp-legend')).toBeVisible();
+  const box = await page.locator('#wgp-resize').boundingBox();
+  await page.mouse.move(box.x + 50, box.y + 4); await page.mouse.down();
+  await page.mouse.move(box.x + 50, box.y + 400); await page.mouse.up();
+  expect(Math.round((await page.locator('#wgp').boundingBox()).height)).toBe(180);
+  await expect(page.locator('#wgp-legend')).toBeHidden();
+  expect((await page.locator('#wgp-prof').boundingBox()).height).toBeGreaterThanOrEqual(80);
+});
+
 test('in feet, ten presses of + are exactly 100 ft', async ({ page }) => {
   await page.goto(url(R1, '&u=ft'));
   await expect(page.locator('#wgp-sea-v')).toContainText('ft above today');
@@ -237,7 +248,7 @@ test('in feet, ten presses of + are exactly 100 ft', async ({ page }) => {
 test('a link zoomed outside the river shows all of it; a huge sea level is capped', async ({ page }) => {
   await page.goto(url(R1, '&x=500,600&sea=999999'));
   await expect(page.locator('#wgp-title')).toContainText('Down River');
-  await expect(page.locator('.wgp-zoomout')).toBeHidden();                 // the whole river
+  await expect(page.locator('#wgp-zall')).toBeDisabled();                 // the whole river
   expect(+(await page.locator('#wgp-sea').inputValue())).toBeLessThanOrEqual(9000);
 });
 
@@ -252,4 +263,166 @@ test('the profile shows the TD reach, the pour point and the relative elevation'
   await page.mouse.move(pp.x + pp.width / 2, pp.y - 30);
   await expect(page.locator('#wgp-tip')).toContainText('Pour point of TD 1 - 1 - 3');
   await expect(page.locator('#wgp-tip')).toContainText('Transverse segment');
+});
+
+test('the zoom buttons and hint: 🔍+ halves the stretch, 🔍− doubles it, ⤢ the whole river', async ({ page }) => {
+  await page.goto(url(R1));
+  const hint = page.locator('#wgp-zhint'), x = async () => (await copied(page)).get('x');
+  await expect(hint).toHaveText('Drag over the chart to zoom');
+  await expect(page.locator('#wgp-zout')).toBeDisabled();
+  await page.locator('#wgp-zin').click();
+  await expect(hint).toHaveText('Double-click: whole river');
+  const [a, b] = (await x()).split(',').map(Number);
+  expect(b - a).toBeCloseTo(35, 0);                                           // 70 km river, half of it
+  expect((a + b) / 2).toBeCloseTo(35, 0);                                     // around the middle
+  await page.locator('#wgp-zout').click();
+  await expect(page.locator('#wgp-zall')).toBeDisabled();                     // back to all of it
+  await page.locator('#wgp-zin').click(); await page.locator('#wgp-zall').click();
+  await expect(hint).toHaveText('Drag over the chart to zoom');
+  expect(await page.locator('#wgp-prof rect[style*="zoom-in"]').count()).toBe(1);   // the zoom cursor
+});
+
+test('↑ / ↓ move the sea by 10 (Shift: 1), also on the slider; not from a text box', async ({ page }) => {
+  await page.goto(url(R1));
+  const v = page.locator('#wgp-sea-v');
+  await expect(v).toContainText('+0 m');
+  await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowUp');
+  await expect(v).toContainText('+20 m');
+  await page.keyboard.press('Shift+ArrowDown');
+  await expect(v).toContainText('+19 m');
+  await page.locator('#wgp-sea').focus(); await page.keyboard.press('ArrowRight');
+  await expect(v).toContainText('+29 m');
+  await page.locator('#wgp-rl-open').click();
+  await page.locator('#wgp-rl-q').focus(); await page.keyboard.press('ArrowUp');
+  await expect(v).toContainText('+29 m');
+});
+
+test('? opens the keys panel; Esc closes it, not the tray', async ({ page }) => {
+  await page.goto(url(R1));
+  await expect(page.locator('#wgp-title')).toContainText('Down River');
+  await page.keyboard.press('?');
+  await expect(page.locator('#wgp-keys')).toBeVisible();
+  await expect(page.locator('#wgp-keys')).toContainText('Raise / lower by 10 m');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#wgp-keys')).toBeHidden();
+  await expect(page.locator('#wgp')).toHaveClass(/open/);
+  await page.locator('#wgp-keysbtn').click();
+  await expect(page.locator('#wgp-keys')).toBeVisible();
+});
+
+test('each river starts with the sea at its floor (today\'s level), not the last river\'s; a link\'s level holds for its river', async ({ page }) => {
+  await page.goto(url(R1));
+  await expect(page.locator('#wgp-title')).toContainText('Down River');
+  const v = page.locator('#wgp-sea-v'), sea = page.locator('#wgp-sea');
+  const atFloor = async () => expect(await sea.inputValue()).toBe(await sea.getAttribute('min'));
+  await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowUp');
+  await expect(v).toContainText('+20 m');
+  await page.locator('#wgp-next').click();
+  await expect(page.locator('#wgp-title')).not.toHaveText('Down River — river profile');
+  await expect(v).not.toContainText('20 m');
+  await atFloor();
+  expect(new URL(page.url()).searchParams.get('sea')).toBeNull();
+  await page.goto(url(R1, '&sea=40'));
+  await expect(v).toContainText('+40 m');
+  await page.locator('#wgp-next').click();
+  await expect(page.locator('#wgp-title')).not.toHaveText('Down River — river profile');
+  await expect(v).not.toContainText('40 m');
+  await atFloor();
+});
+
+test('the TD IDs label their reaches above the profile', async ({ page }) => {
+  await page.goto(url(R1));
+  const L = page.locator('#wgp-prof text.wgp-tdl');
+  await expect(L).toHaveText(['1 - 1 - 3', '1 - 1 - 6']);
+  await L.first().dblclick();                                                  // selectable, to copy
+  expect(await page.evaluate(() => window.getSelection().toString())).toMatch(/1|3/);
+  expect(await L.first().getAttribute('data-tip')).toMatch(/^TD 1 - 1 - 3: km \d+–\d+ from the source, pour point at km \d+$/);
+});
+
+test('the list starts longest first; "most watergaps" sorts by their number', async ({ page }) => {
+  await page.goto(url(null, '&list=1'));
+  const rows = page.locator('#wgp-rl .row[data-i]');
+  await expect(rows).toHaveCount(3);
+  await expect(page.locator('#wgp-rl-sort')).toHaveValue('km');
+  await expect(page.locator('#wgp-rl-inview')).not.toBeChecked();
+  await expect(rows.first()).toContainText('Down River');                    // 70 km, the longest
+  await page.locator('#wgp-rl-sort').selectOption('tds');
+  await expect(rows.first()).toContainText('2 TDs');
+});
+
+test('"In map view" lists only the rivers crossing the map, follows your panning, and can be undone', async ({ page }) => {
+  await page.goto(url(null, '&list=1'));
+  const rows = page.locator('#wgp-rl .row[data-i]');
+  await expect(rows).toHaveCount(3);
+  await page.evaluate(() => { map.getView().setCenter(ol.proj.fromLonLat([6.7, 45.4])); map.getView().setZoom(9); });
+  await page.locator('#wgp-rl-inview').check();
+  await expect(rows).toHaveCount(3);
+  await page.evaluate(() => map.getView().setCenter(ol.proj.fromLonLat([100, 30])));   // far away
+  await expect(rows).toHaveCount(0);
+  await expect(page.locator('#wgp-rl-n')).toHaveText('0 of 3');
+  const more = page.locator('#wgp-rl [data-act=showall]');
+  await expect(more).toContainText('3 more outside the map view');
+  await more.click();
+  await expect(rows).toHaveCount(3);
+  await expect(page.locator('#wgp-rl-inview')).not.toBeChecked();
+});
+
+test('a map popup opened just above the tray is moved clear of it', async ({ page }) => {
+  await page.goto(url(R1));
+  await expect(page.locator('#wgp-title')).toContainText('Down River');
+  await page.waitForTimeout(600);                                           // the map's own move to the river
+  await page.evaluate(() => {
+    const tray = document.getElementById('wgp').getBoundingClientRect(), m = map.getTargetElement().getBoundingClientRect();
+    document.getElementById('popup-content').innerHTML = '<div style="height:300px">a tall info box</div>';
+    overlay.setPosition(map.getCoordinateFromPixel([400, tray.top - m.top - 30]));
+  });
+  await expect.poll(async () => page.evaluate(() =>
+    document.getElementById('popup').getBoundingClientRect().bottom <= document.getElementById('wgp').getBoundingClientRect().top), { timeout: 3000 }).toBe(true);
+});
+
+test('… also when the page first pans the map to fit the popup in the window', async ({ page }) => {
+  await page.goto(url(R1));
+  await expect(page.locator('#wgp-title')).toContainText('Down River');
+  await page.waitForTimeout(600);
+  await page.evaluate(() => {   // so low that the popup runs off the window: the page's own pan (autoPan) runs first
+    const m = map.getTargetElement().getBoundingClientRect();
+    document.getElementById('popup-content').innerHTML = '<div style="height:380px">a tall info box</div>';
+    overlay.setPosition(map.getCoordinateFromPixel([400, window.innerHeight - m.top - 40]));
+  });
+  await expect.poll(async () => page.evaluate(() =>
+    document.getElementById('popup').getBoundingClientRect().bottom <= document.getElementById('wgp').getBoundingClientRect().top), { timeout: 3000 }).toBe(true);
+});
+
+test('zoomed far out only the pour points are drawn; the other layers download afterwards in the background', async ({ page }) => {
+  const asked = [];
+  await page.route(/pub-cd860c4a373e4093b459558baa5eb15f\.r2\.dev/, (r) => { asked.push(decodeURIComponent(r.request().url().split('/').pop())); r.abort(); });
+  await page.goto(url(null));
+  await expect.poll(() => asked.length, { timeout: 10000 }).toBe(6);
+  expect(asked[0]).toBe('pour points into the td.fgb');                     // first; no ?v=: the browser may keep it
+  expect(asked.slice(1)).toEqual(['TD watersheds endorheic streams.fgb', 'points upstream of pp.fgb', 'TD reach.fgb',
+    'points downstream of pp.fgb', 'TD watersheds exorheic streams.fgb']);   // one at a time, smallest first
+  await expect(page.locator('body')).toHaveClass(/zoomed-out/);
+  expect(await page.evaluate(() => map.getAllLayers().filter((l) => l.getSource().started).length)).toBe(1);   // only the pour points drawn
+  await page.evaluate(() => map.getView().setZoom(7));
+  await expect(page.locator('body')).not.toHaveClass(/zoomed-out/);
+  await expect.poll(() => page.evaluate(() => map.getAllLayers().filter((l) => l.getSource().started).length)).toBe(6);
+});
+
+test('no background download when the browser asks to save data', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true, effectiveType: '4g' } }));
+  const asked = [];
+  await page.route(/pub-cd860c4a373e4093b459558baa5eb15f\.r2\.dev/, (r) => { asked.push(decodeURIComponent(r.request().url().split('/').pop())); r.abort(); });
+  await page.goto(url(null));
+  await expect.poll(() => asked.length).toBe(1);
+  await page.waitForTimeout(6000);
+  expect(asked).toEqual(['pour points into the td.fgb']);
+});
+
+test('the lines come in at the zoom where the pour-point dots grow to full size', async ({ page }) => {
+  await page.route(/pub-cd860c4a373e4093b459558baa5eb15f\.r2\.dev/, (r) => r.abort());
+  await page.goto(url(null));
+  const at = (res) => page.evaluate((res) => { map.getView().setResolution(res); map.renderSync();
+    return { lines: tdReachLayer.isVisible(map.getView()), far: document.body.classList.contains('zoomed-out') }; }, res);
+  expect(await at(10001)).toEqual({ lines: false, far: true });
+  expect(await at(10000)).toEqual({ lines: true, far: false });               // the dots' full size starts here too (resolution ≤ 10,000)
 });

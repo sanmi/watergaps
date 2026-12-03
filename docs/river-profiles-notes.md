@@ -12,21 +12,29 @@ leaves them out.
 - **☰ Rivers**: the 5,196 rivers with at least one TD (of the 7,860 in the TD watersheds:
   the others are left out so ◀ ▶ steps from TD to TD). Each row: name, length and drop; region (continent, basin); average
   gradient, whether it reaches the sea or ends inland, and how many TDs are on it. Search by
-  name, basin or id; filter by continent or a region you draw; sort by name, region, length,
-  drop, gradient, north to south or west to east. Rows are drawn only as they scroll into
+  name, basin or id; filter by continent or a region you draw, and/or "In map view" (only the
+  rivers whose extent crosses what the map shows; it follows your panning, not the moves the page
+  makes when a river opens); sort longest first (the default: the rivers people know open the
+  list), by most watergaps, name (named rivers first, then tributaries, then those known only by
+  a number), region, drop, gradient, north to south or west to east. Your choices are kept in the
+  browser. Rows are drawn only as they scroll into
   view, so the full list stays quick.
 - **The tray** (a river from the list, or "📈 River profile" in a map popup on a stream that
   has a TD):
-  - the profile, source (left) to mouth; drag to zoom, double-click for the whole river;
-  - the TDs on it: each TD reach shaded, its pour point a red dot on the bed, and where the
+  - the profile, source (left) to mouth; drag across it to zoom in (a zoom cursor and a hint
+    beside the zoom buttons say so), double-click or ⤢ for the whole river, 🔍+ / 🔍− twice / half
+    as close around the middle;
+  - the TDs on it: each TD reach shaded and labelled with its ID above the chart, its pour point a red dot on the bed, and where the
     dataset has them (2,916 rivers), a line of the average land around the river: per segment,
     the river bed plus its relative elevation (the average ground in a 20 km circle, 10 km on
     5 km-spaced streams, above the river). On one height scale with the bed; drawn over the
     river and the sea, so where the land around is lower than the river it shows;
   - the cross-section where the mouse is (±4 km), on one height scale for the whole river;
   - **Sea level**: a slider from today's level to a little above the highest ground along the
-    river, and − / + by 10 m (Shift: 1 m). The profile and the cross-section show the sea over
+    river, and − / + or the ↑ / ↓ keys by 10 m (Shift: 1 m). Each river opens with the sea at today's level
+    (or its link's). The profile and the cross-section show the sea over
     the bed and the ground; the map shades everything lower than the level.
+  - ⌨ ? (or the ? key): the keys and mouse tips. Each button's tip names its key.
   - m / ft (miles in feet), Copy link (the river, sea level, zoom, list), the tray's height
     remembered.
 - **The map's sea** is drawn in the browser from the public AWS Terrain Tiles (credited in the
@@ -51,6 +59,16 @@ without a river.
   progress / Leave feedback" note shows under the title box (beside the zoom buttons) instead.
 - The layers panel and the search box start folded away (the ≡ and 🔍 buttons, or the / key,
   open them).
+- Zoomed far out (coarser than 10 km a pixel, about zoom 4: where the pour-point dots grow to full
+  size) only the pour points show; the
+  lines and the points up/downstream of the pour points (160 MB of the 175 MB) show, and are
+  downloaded, only from there in ("(zoom in to see)" beside them in the layers panel). The root
+  page went from 175 MB and ~13 s to 2.7 MB and ~2 s, and panning there from ~320 to ~14 ms a frame.
+- The layers are fetched without a `?v=<time>` on the URL, which made every visit download all of
+  them again: the browser now checks with R2 (ETag) and reuses its copy when the file hasn't
+  changed. Each layer's styles are built once instead of for every feature on every frame.
+- A search from far out opens the reach's info box once the reach layer has loaded after the
+  zoom in (before, it looked in the layer straight away).
 
 ## Open items
 - Rivers that cross the tiles Copernicus withholds (Armenia, Azerbaijan) have no elevation there:

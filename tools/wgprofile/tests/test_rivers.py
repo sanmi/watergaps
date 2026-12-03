@@ -59,7 +59,7 @@ def make_world(tmp_path):
              **dict(meta, STREAM_RANK="Tributary"), "geometry": LineString([(6.8, 45.5), (7.4, 45.5)])}]
     # the TDs: each a reach line along its river and a pour point at its upstream end
     tds = [("1 - 1", 3, 6.30, 6.40), ("1 - 1", 6, 6.62, 6.70), ("2 - 1", 2, 6.50, 6.60), ("3 - 1", 3, 7.00, 7.10)]
-    reach = [{"TD_INDEX_NO": f"{sid} - {k} - Poss TD", "STREAM_INDEX_NO": sid, "ID_METHOD": "REM algorithm+visual verification",
+    reach = [{"TD_INDEX_NO": f"{sid} - {k} - Poss TD", "STREAM_INDEX_NO": sid, "ID_METHOD": None if sid == "3 - 1" else "REM algorithm+visual verification",   # some have none
               "geometry": LineString([(a, 45.5), (b, 45.5)])} for sid, k, a, b in tds]
     pps = [{"TD_INDEX_NO": f"{sid} - {k} - Poss TD", "STREAM_INDEX_NO": sid, "SGMT_INDEX": k, "PT_SPACING": "10 km",
             "geometry": Point(a, 45.5)} for sid, k, a, b in tds]
@@ -265,6 +265,8 @@ def test_only_rivers_with_a_td_are_published_and_an_older_profile_without_one_is
     cli.main(["--data", str(data), "--out", str(out), "rivers", "--workers", "1"])
     rows = json.loads((out / "rivers.json").read_text())["rivers"]
     assert sorted(r["id"] for r in rows) == ["1 - 1", "2 - 1", "3 - 1"] and all(r["tds"] >= 1 for r in rows)
+    down = next(r for r in rows if r["id"] == "1 - 1")                     # its extent, for "in the map view"
+    assert down["bb"][0] <= 6.06 and down["bb"][2] >= 6.94 and down["bb"][1] <= 45.5 <= down["bb"][3]
     assert not (out / "rivers" / "r_4_1.json").exists()
 
 
@@ -286,6 +288,9 @@ def test_each_profile_shows_its_tds_pour_points_and_relative_elevation(tmp_path)
     assert "rel" not in q["td"] and len(q["td"]["reaches"]) == 1
     src = q["lon"][0]
     assert abs(q["td"]["reaches"][0]["from"] - (6.5 - src) * km_per_deg) < 0.5
+    # a TD without a method: null (the layer gives NaN, which is not JSON: browsers reject the file)
+    t = (out / "rivers" / "r_3_1.json").read_text()
+    assert "NaN" not in t and json.loads(t)["td"]["reaches"][0]["method"] is None
 
 
 def test_a_change_to_the_tds_rewrites_profiles_without_recomputing_them(tmp_path, capsys):
