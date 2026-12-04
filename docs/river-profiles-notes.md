@@ -5,8 +5,12 @@ the one you open, its elevation profile from source to mouth, a cross-section of
 and a sea level you can raise.
 
 The lake and pour-point tools (the flood test, candidate gaps, the review workflow, link
-previews) were built first and are kept on the `elevation_profile_lakes` branch; this branch
-leaves them out.
+previews) were built first and are kept on the `elevation_profile_lakes` branch. Of those, the
+flood test and the pour points it discovers are back behind a hidden lab view (`?lab=1`) and an
+optional pipeline pass (`wgprofile rivers --lakes`): see tools/wgprofile/README.md. In the lab view a click on
+the profile plugs the river there and floods the lake; L (or Lakes: shown / hidden) hides it all. Water above the river (lab slider): the sea level's
+view measured from the river instead, so a TD's ridge shows dry across the river with water on
+both sides anywhere along it.
 
 ## What the page shows (`profile.js`, `wgp-core.js`)
 - **☰ Rivers**: the 5,196 rivers with at least one TD (of the 7,860 in the TD watersheds:
@@ -35,6 +39,8 @@ leaves them out.
     (or its link's). The profile and the cross-section show the sea over
     the bed and the ground; the map shades everything lower than the level.
   - ⌨ ? (or the ? key): the keys and mouse tips. Each button's tip names its key.
+  - ← / →: the next pour point upstream / downstream (in the lab view, the discovered ones too,
+    each flooding its lake): the profile pans to it at the same zoom, the map centres on it.
   - m / ft (miles in feet), Copy link (the river, sea level, zoom, list), the tray's height
     remembered.
 - **The map's sea** is drawn in the browser from the public AWS Terrain Tiles (credited in the
@@ -78,3 +84,17 @@ without a river.
   come back designed for rivers.
 - A sea level below today's (other than for a river that ends below it, which starts at its
   lowest point) and a sea that floods only what is connected to the ocean were left out.
+- **TODO: lake floors (GLOBathy).** Copernicus records lakes and reservoirs as flat water
+  surfaces, so where a TD's river runs through one (e.g. Lake Oahe on the Missouri, behind
+  Oahe Dam) the profile and the flood test see the surface, not the valley under it: the rise
+  and fall of the TD is hidden, and the lab view's water level can't show it. Investigate
+  GLOBathy (Khazaei et al. 2022, Scientific Data; ~30 m depth rasters for the 1.4 million
+  HydroLAKES lakes and reservoirs, modelled from an estimated maximum depth, free on figshare
+  and Earth Engine): subtract its depth from the lake surface to get an approximate lake floor,
+  for the river bed, the cross-sections and the lake pass's terrain. Check it against measured
+  bathymetry first (US reservoir surveys; NOAA's Great Lakes). Related: 3D-LAKES / GRBD (Texas
+  A&M) for reservoirs; SRTM (Feb 2000) shows the valley under reservoirs filled since.
+- **TODO: plug both sides (lab).** When the river is plugged, also fill downstream of the plug
+  to the same level, in a second colour: at a TD, two pools meeting only at the plug with the
+  ridge between them; in a canyon (Glen Canyon), one ribbon. Mark where the water first gets
+  around the plug (the pass it must cross). Reuses floodLake from a downstream seed.

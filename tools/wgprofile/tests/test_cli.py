@@ -25,6 +25,18 @@ def _push_env(monkeypatch, tmp_path, local=10, published=None, rc=0):
     return calls
 
 
+def test_push_of_the_lakes_publishes_their_terrain_first_uncompressed(monkeypatch, tmp_path):
+    calls = _push_env(monkeypatch, tmp_path)
+    (tmp_path / "terrain").mkdir()
+    cli.main(["--out", str(tmp_path), "push", "r2:b/lakes/v1"])
+    assert [c[1] for c in calls] == ["sync", "copy", "copy", "sync"]
+    terrain, data, index, prune = calls
+    assert terrain[2:4] == [str(tmp_path / "terrain"), "r2:b/lakes/v1/terrain"]
+    assert "Content-Encoding: gzip" not in terrain and "Content-Type: image/png" in terrain
+    assert terrain[terrain.index("--max-delete") + 1] == "100"
+    assert "/terrain/**" in prune and "/lakes.json" in index        # the JSON prune leaves the terrain alone
+
+
 def test_push_uploads_index_files_after_the_data(monkeypatch, tmp_path):
     calls = _push_env(monkeypatch, tmp_path)
     cli.main(["--out", str(tmp_path), "push", "r2:b/profiles/v1"])
@@ -133,3 +145,30 @@ def test_a_compressed_published_manifest_is_counted(monkeypatch):
     import gzip
     monkeypatch.setattr(cli.subprocess, "run", lambda cmd, **k: _Done(0, gzip.compress(b'{"count": 7858}', mtime=0)))
     assert cli._published_count("r2:b/rivers/v1") == 7858
+
+
+def test_the_data_folder_comes_from_the_environment_and_must_exist(monkeypatch, tmp_path):
+    monkeypatch.delenv(cli.DATA_ENV, raising=False)
+    assert cli.default_data() == cli.HERE / "data"
+    monkeypatch.setenv(cli.DATA_ENV, str(tmp_path))
+    assert cli.default_data() == tmp_path
+    # an external drive not mounted: stop before anything runs
+    monkeypatch.setenv(cli.DATA_ENV, str(tmp_path / "SSD" / "wgdata"))
+    with pytest.raises(SystemExit, match="is its drive mounted"):
+        cli.main(["rivers"])
+    with pytest.raises(SystemExit, match="is its drive mounted"):
+        cli.main(["--data", str(tmp_path / "nowhere"), "rivers"])
+
+
+def test_the_tile_report_counts_tiles_on_disk_and_warns_when_most_are_not(tmp_path, capsys):
+    from wgprofile.dem import TileStore
+    st = TileStore(tmp_path)
+    names = [st.tile_name(la, lo) for la in range(0, 5) for lo in range(0, 5)]
+    (tmp_path / "dem").mkdir(exist_ok=True)
+    (tmp_path / "dem" / "tileList.txt").write_text("\n".join(names) + "\n")
+    for n in names[:3]:
+        st.path(n).write_bytes(b"")
+    r = cli.tile_report(st, [(0.5, 0.5, 4.5, 4.5)], "a test")
+    assert r == {"need": 25, "local": 3, "remote": 22}
+    out = capsys.readouterr().out
+    assert "3 of 25 Copernicus tiles on disk" in out and "WARNING: most tiles aren't on disk" in out
