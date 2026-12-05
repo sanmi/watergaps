@@ -21,20 +21,76 @@
   // ---------------------------------------------------------------- profiles
   // A profile as the page draws it, from the compact form the pipeline writes (format 2):
   // s_km (km from the source) from the even station spacing, the last station at the
-  // river's length; each cross-section's heights from its reference z. Format 1 profiles
-  // (s_km stored, heights absolute) pass through. Returns d, filled in.
+  // river's length. Format 1 profiles (s_km stored) pass through. Returns d, filled in.
   function expand(d) {
     if (!d.s_km) {
       var n = d.lon.length, step = d.station_m / 1000, len = d.summary && d.summary.len_km;
       d.s_km = d.lon.map(function (_, i) { return Math.round(i * step * 100) / 100; });
       if (n > 1 && len != null) d.s_km[n - 1] = len;
     }
-    (d.xsec && d.xsec.rows || []).forEach(function (r) {
-      if (r.z == null) return;
-      var add = function (v) { return v == null ? null : v + r.z; };
-      r.l = r.l.map(add); r.r = r.r.map(add); delete r.z;
-    });
+    if (d.kind === 'river' && d.bed && !d.bed_raw) {     // a river's bed as drawn: smoothed (bed_raw: the DEM's)
+      d.bed_raw = d.bed;
+      d.bed = smoothBed(d.bed, d.station_m);
+    }
     return d;
+  }
+
+  // ---------------------------------------------------------------- the river bed, smoothed
+  // The DEM errs high in a river bed (trees, bridges, buildings, gorges narrower than its
+  // cells), so the raw bed has spikes, and a river never runs uphill. The bed as drawn is the
+  // never-rising line closest to the raw one in the SMOOTH_Q-quantile sense (pool adjacent
+  // violators, each pool at the quantile of its values: a narrow spike sits above its pool's
+  // quantile and is ignored, and a single low pit can't drag the rest down as a running
+  // minimum would), then a Gaussian of SMOOTH_SIGMA_M (an average of a never-rising line never
+  // rises, so no bump comes back). ~1 ms for a 3,000-station river on a 6x-throttled CPU.
+  var SMOOTH_Q = 0.25, SMOOTH_SIGMA_M = 500;
+  function quantileOf(sorted, q) {
+    var p = (sorted.length - 1) * q, i = Math.floor(p), f = p - i;
+    return i + 1 < sorted.length ? sorted[i] * (1 - f) + sorted[i + 1] * f : sorted[i];
+  }
+  function mergeSorted(a, b) {
+    var o = new Array(a.length + b.length), i = 0, j = 0, k = 0;
+    while (i < a.length && j < b.length) o[k++] = a[i] <= b[j] ? a[i++] : b[j++];
+    while (i < a.length) o[k++] = a[i++];
+    while (j < b.length) o[k++] = b[j++];
+    return o;
+  }
+  // The never-rising fit of z (null: no data; filled from the neighbours), source -> mouth.
+  function fallingFit(z, q) {
+    if (q == null) q = SMOOTH_Q;
+    var idx = [], pools = [];
+    z.forEach(function (v, i) {
+      if (v == null || !isFinite(v)) return;
+      idx.push(i); pools.push({ s: [v], fit: v });
+      while (pools.length > 1 && pools[pools.length - 1].fit > pools[pools.length - 2].fit) {
+        var b = pools.pop(), a = pools[pools.length - 1];
+        a.s = mergeSorted(a.s, b.s); a.fit = quantileOf(a.s, q);
+      }
+    });
+    var fit = []; pools.forEach(function (p) { for (var k = 0; k < p.s.length; k++) fit.push(p.fit); });
+    var out = new Array(z.length), j = 0;
+    for (var i = 0; i < z.length; i++) {
+      if (!idx.length) { out[i] = null; continue; }
+      while (j + 1 < idx.length && idx[j + 1] <= i) j++;
+      if (i <= idx[0]) out[i] = fit[0];
+      else if (j + 1 >= idx.length) out[i] = fit[fit.length - 1];
+      else out[i] = fit[j] + (fit[j + 1] - fit[j]) * (i - idx[j]) / (idx[j + 1] - idx[j]);
+    }
+    return out;
+  }
+  // fallingFit, then the Gaussian; where the raw bed has no data, none (a mouth over open water)
+  function smoothBed(bed, stationM, q, sigmaM) {
+    var f = fallingFit(bed, q), sig = (sigmaM == null ? SMOOTH_SIGMA_M : sigmaM) / stationM, n = f.length, o = f;
+    if (sig >= 0.3 && n) {
+      var r = Math.ceil(4 * sig), w = [], ws = 0, k;
+      for (k = -r; k <= r; k++) { w.push(Math.exp(-k * k / (2 * sig * sig))); ws += w[w.length - 1]; }
+      o = new Array(n);
+      for (var i = 0; i < n; i++) {
+        var t = 0; for (k = -r; k <= r; k++) t += w[k + r] * f[Math.min(n - 1, Math.max(0, i + k))];
+        o[i] = t / ws;
+      }
+    }
+    return o.map(function (v, i) { return bed[i] == null || v == null ? null : Math.round(v * 10) / 10; });
   }
 
   // ---------------------------------------------------------------- TDs on a river
@@ -44,11 +100,40 @@
   function segments(td, lenKm) {
     if (!td || !td.rel) return [];
     var out = [];
+    var E = td.seg_edges;   // a traced river: each segment's ends on it (else seg_km apart, from the source)
     td.rel.forEach(function (rel, k) {
-      var a = k * td.seg_km, b = Math.min((k + 1) * td.seg_km, lenKm == null ? Infinity : lenKm);
+      var a = E ? E[k] : k * td.seg_km, b = Math.min(E ? E[k + 1] : (k + 1) * td.seg_km, lenKm == null ? Infinity : lenKm);
       if (a < b) out.push({ k: k + 1, from: a, to: b, rel: rel, tr: !!td.tr[k] });
     });
     return out;
+  }
+  // The line of the land around the river: per segment with a relative elevation, the median
+  // of the river bed along it (so a spike in the bed doesn't bend the line) plus the dataset's
+  // relative elevation, at the segment's middle: {s, z, from, to} (z null: no value there).
+  // Deliberately on our bed, not the dataset's own segment elevation: that is HydroSHEDS
+  // (~450 m cells), far too coarse for a river bed. Only the relative elevation is the dataset's.
+  function landLine(d) {
+    var S = d.s_km, B = d.bed;
+    var near = function (s) { var lo = 0, hi = S.length - 1; while (hi - lo > 1) { var m = (lo + hi) >> 1; if (S[m] < s) lo = m; else hi = m; } return (s - S[lo] < S[hi] - s) ? lo : hi; };
+    return segments(d.td, d.summary && d.summary.len_km).map(function (g) {
+      var q = { s: (g.from + g.to) / 2, z: null, from: g.from, to: g.to }, v = [];
+      if (g.rel == null || !S || !S.length) return q;
+      for (var j = near(g.from), b = near(g.to); j <= b; j++) if (B[j] != null) v.push(B[j]);
+      if (!v.length) return q;
+      v.sort(function (p, r) { return p - r; });
+      q.z = v[v.length >> 1] + g.rel;
+      return q;
+    });
+  }
+  // The sea-level slider's top: the highest of the river bed (the pipeline's summary.top) and
+  // the land-around line.
+  function landTop(d) {
+    var top = d.summary && d.summary.top != null ? d.summary.top : 0;
+    if (d.bed_raw && d.bed) {                // a smoothed bed: its own top (the summary's is the raw bed's)
+      top = 0; d.bed.forEach(function (v) { if (v != null && v > top) top = v; });
+    }
+    landLine(d).forEach(function (q) { if (q.z != null && q.z > top) top = q.z; });
+    return top;
   }
   function segmentAt(td, km, lenKm) {
     return segments(td, lenKm).find(function (s) { return km >= s.from && km <= s.to; }) || null;
@@ -467,7 +552,8 @@
   return {
     niceTicks: niceTicks, riverName: riverName, esc: esc, expand: expand, LINK_KEYS: LINK_KEYS, riverLink: riverLink,
     parseLink: parseLink, viewFor: viewFor, SEA_MAX: SEA_MAX, slug: slug,
-    segments: segments, segmentAt: segmentAt, reachAt: reachAt, tdName: tdName, placeLabels: placeLabels,
+    smoothBed: smoothBed, fallingFit: fallingFit,
+    segments: segments, landLine: landLine, landTop: landTop, segmentAt: segmentAt, reachAt: reachAt, tdName: tdName, placeLabels: placeLabels,
     searchText: searchText, seaTop: seaTop, seaFloor: seaFloor,
     encodePoly: encodePoly, decodePoly: decodePoly, polyBox: polyBox, inBox: inBox, inPoly: inPoly, inRegion: inRegion,
     viewBox: viewBox, inView: inView, nameRank: nameRank,

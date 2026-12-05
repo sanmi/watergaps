@@ -102,12 +102,47 @@ test('links: a huge or tiny sea level is kept in range; a zoom outside the river
 });
 
 test('expand: a compact profile (format 2) as the page draws it', () => {
-  const d = C.expand({ station_m: 200, lon: [0, 0, 0, 0], summary: { len_km: 0.55 }, bed: [90, 80, 70, 60],
-    xsec: { offsets_m: [100, 200], rows: [{ i: 1, z: 80, l: [5, 20], r: [null, -3] }] } });
+  const d = C.expand({ station_m: 200, lon: [0, 0, 0, 0], summary: { len_km: 0.55 }, bed: [90, 80, 70, 60] });
   assert.deepEqual(d.s_km, [0, 0.2, 0.4, 0.55]);                          // the last station at the length
-  assert.deepEqual([d.xsec.rows[0].l, d.xsec.rows[0].r, 'z' in d.xsec.rows[0]], [[85, 100], [null, 77], false]);
-  const old = { s_km: [0, 1], lon: [0, 0], xsec: { rows: [{ i: 0, l: [5], r: [6] }] } };
-  assert.deepEqual(C.expand(old).xsec.rows[0].l, [5]);                    // format 1 as it was
+  assert.deepEqual(C.expand({ s_km: [0, 1.5], lon: [0, 0] }).s_km, [0, 1.5]);   // format 1 as it was
+});
+
+test('the land around: the bed\'s median along each segment plus its relative elevation; the slider reaches it', () => {
+  const d = { s_km: [0, 2, 4, 6, 8, 10, 12], bed: [500, 480, 900, 460, 300, null, 280], summary: { len_km: 12, top: 500 },
+    td: { seg_km: 5, rel: [120, null, 40], tr: [0, 0, 0] } };
+  const L = C.landLine(d);
+  assert.deepEqual(L.map(q => [q.s, q.z]), [[2.5, 620], [7.5, null], [11, 320]]);   // median 500 (the spike of 900 ignored) + 120
+  assert.equal(C.landTop(d), 620);                                                   // above the bed's top (500)
+  assert.equal(C.landTop({ s_km: [0, 1], bed: [10, 5], summary: { len_km: 1, top: 10 } }), 10);   // no segments: the bed
+});
+
+// a river falling 2 m a station, with DEM noise, a 2-station spike (+60, +40 m) and a 150 m pit
+const NOISY = () => { const b = Array.from({ length: 40 }, (_, i) => 1000 - 2 * i + (i % 3 - 1) * 1.5); b[12] += 60; b[13] += 40; b[25] -= 150; return b; };
+
+test('the bed smoothed: never rises, ignores a spike, a lone pit does not drag it down, gaps kept', () => {
+  const bed = NOISY(), f = C.fallingFit(bed);
+  for (let i = 1; i < f.length; i++) assert.ok(f[i] <= f[i - 1] + 1e-9);
+  assert.ok(f[12] <= 981 && f[13] <= 981);                 // the spike: ignored
+  assert.ok(f[25] > 940 && f[30] > 935);                   // the pit: the line stays near the river (a running minimum: 800)
+  const s = C.smoothBed(bed.concat([null, null]), 200);
+  for (let i = 1; i < 40; i++) assert.ok(s[i] <= s[i - 1] + 1e-9);
+  assert.equal(s[40], null); assert.equal(s[41], null);    // no data there: none drawn
+});
+
+test('a river profile is smoothed once on load, the raw bed kept; a lake profile is left alone', () => {
+  const raw = NOISY();
+  const d = C.expand({ kind: 'river', lon: raw.map(() => 0), station_m: 200, bed: raw.slice(), summary: { len_km: 7.8, top: 1035 } });
+  assert.deepEqual(d.bed_raw, raw);
+  assert.ok(Math.max(...d.bed) <= 1000 && C.landTop(d) <= 1000);   // the top: the smoothed bed's, not the spike's
+  assert.equal(C.expand(d).bed_raw, d.bed_raw);                    // not again
+  const l = C.expand({ kind: 'lake', lon: [0, 1], station_m: 200, bed: [5, 9], bed_raw: [5, 9], summary: {} });
+  assert.deepEqual(l.bed, [5, 9]);
+});
+
+test('segments on a traced river: their ends from seg_edges, not k x seg_km', () => {
+  const td = { seg_km: 10, rel: [5, 6, 7], tr: [0, 1, 0], seg_edges: [0, 12, 23.5, 36] };
+  assert.deepEqual(C.segments(td, 35).map(s => [s.from, s.to]), [[0, 12], [12, 23.5], [23.5, 35]]);
+  assert.equal(C.segmentAt(td, 20, 35).rel, 6);
 });
 
 test('TDs on a river: segments from the source, the reach at a km', () => {

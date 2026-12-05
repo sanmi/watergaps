@@ -1,8 +1,7 @@
 # River profiles: notes
 
 The public view of the map's rivers: a list of the rivers that cross a TD, and for
-the one you open, its elevation profile from source to mouth, a cross-section of its valley,
-and a sea level you can raise.
+the one you open, its elevation profile from source to mouth and a sea level you can raise.
 
 The lake and pour-point tools (the flood test, candidate gaps, the review workflow, link
 previews) were built first and are kept on the `elevation_profile_lakes` branch. Of those, the
@@ -24,14 +23,13 @@ both sides anywhere along it.
   browser. Rows are drawn only as they scroll into
   view, so the full list stays quick.
 - **The tray** (a river from the list, or a click on the map; there is no info popup):
-  - a click (a tap) on a TD reach or pour point opens its river on the Details tab with that TD
-    chosen: a chip in the header names it, its pour point is marked on the profile and the
-    cross-section sits there (the profile keeps the whole river; the map stays where it is).
+  - a click (a tap) on a TD reach or pour point opens its river on the Profile tab with that TD
+    chosen: a chip in the header names it, its pour point is marked on the profile (the profile keeps the whole river; the map stays where it is).
     Several TDs under the click: a list to choose from first (only TD reaches and pour points
     are listed). Another feature (a watershed stream, a point up/downstream) opens its river if
     it has a profile, else the Details tab alone. A click on empty map leaves the tray open;
-  - tabs: Details | Profile (on a phone also Cross-section, when it is on a tab); a click on the
-    map opens on Details, a river from the list or a link on Profile. Details has the
+  - tabs: Profile | Details; everything opens on Profile until you choose a tab (then that
+    tab, remembered). Details has the
     "Comment / Suggest correction / Report error" link (a prefilled GitHub issue) and the
     attributes of the chosen TD's reach and pour point, else of the river or the feature clicked;
   - a search that lands within 1.5 km of a TD reach opens it the same way; the place found is
@@ -40,16 +38,22 @@ both sides anywhere along it.
   - the profile, source (left) to mouth; drag across it to zoom in (a zoom cursor and a hint
     beside the zoom buttons say so), double-click or ⤢ for the whole river, 🔍+ / 🔍− twice / half
     as close around the middle;
-  - the TDs on it: each TD reach shaded and labelled with its ID above the chart, its pour point a red dot on the bed, and where the
-    dataset has them (2,916 rivers), a line of the average land around the river: per segment,
-    the river bed plus its relative elevation (the average ground in a 20 km circle, 10 km on
-    5 km-spaced streams, above the river). On one height scale with the bed; drawn over the
-    river and the sea, so where the land around is lower than the river it shows;
-  - the cross-section where the mouse is (±4 km), on one height scale for the whole river;
+  - zooming or panning the map zooms the profile to the stretch of the river in what you see of
+    the map (above the tray): all of it in view, the whole profile; none of it, the profile stays.
+    The page's own map moves (fitting the map to the profile) don't count;
+  - the TDs on it: each TD reach shaded and labelled with its ID above the chart, its pour point a hollow red ring on the bed
+    ("Pour point (approx.)": the dataset's pour points can be 10 km or more off), and where the
+    dataset has them (2,916 rivers), the **swath average elevation**: per segment, the river bed
+    plus its relative elevation (the average ground in a 20 km circle, 10 km on 5 km-spaced
+    streams, above the river). On one height scale with the bed; drawn over the river and the
+    sea, so where the swath is lower than the river (negative relative elevation) it shows;
+  - a **Notes** tab: the data's quirks in plain words (HydroSHEDS lines, the elevation data,
+    gorges narrower than it, the smoothed bed, negative relative elevation, approximate pour
+    points, segment positions on a traced river). The same text for every river;
   - **Sea level**: a slider from today's level to a little above the highest ground along the
     river, and − / + or the ↑ / ↓ keys by 10 m (Shift: 1 m). Each river opens with the sea at today's level
-    (or its link's). The profile and the cross-section show the sea over
-    the bed and the ground; the map shades everything lower than the level.
+    (or its link's). The profile shows the sea over
+    the bed; the map shades everything lower than the level.
   - ⌨ ? (or the ? key): the keys and mouse tips. Each button's tip names its key.
   - ← / →: the next pour point upstream / downstream (in the lab view, the discovered ones too,
     each flooding its lake): the profile pans to it at the same zoom, the map centres on it.
@@ -61,9 +65,9 @@ both sides anywhere along it.
   reach it. The readout's tooltip says so.
 
 ## Data (`tools/wgprofile`, `wgprofile rivers`)
-See `tools/wgprofile/README.md`. In short: the dataset's stream lines, Copernicus GLO-30 at
-30 m where the TDs are (tiles on disk) and about 120 m elsewhere (read remotely from the
-files' overviews), a river bed every 200 m or so, and a summary per river.
+See `tools/wgprofile/README.md`. In short: the dataset's stream lines traced along the valley
+floor, USGS 3DEP 10 m where it covers the river, else Copernicus GLO-30 (30 m where the TDs are,
+about 120 m elsewhere), a river bed every 200 m or so, and a summary per river.
 
 ## Links
 `?river=<STREAM_INDEX_NO>` opens a river; `&sea=<m>` the sea level, `&x=<from>,<to>` the
@@ -103,7 +107,7 @@ without a river.
   GLOBathy (Khazaei et al. 2022, Scientific Data; ~30 m depth rasters for the 1.4 million
   HydroLAKES lakes and reservoirs, modelled from an estimated maximum depth, free on figshare
   and Earth Engine): subtract its depth from the lake surface to get an approximate lake floor,
-  for the river bed, the cross-sections and the lake pass's terrain. Check it against measured
+  for the river bed and the lake pass's terrain. Check it against measured
   bathymetry first (US reservoir surveys; NOAA's Great Lakes). Related: 3D-LAKES / GRBD (Texas
   A&M) for reservoirs; SRTM (Feb 2000) shows the valley under reservoirs filled since.
 - **TODO: plug both sides (lab).** When the river is plugged, also fill downstream of the plug

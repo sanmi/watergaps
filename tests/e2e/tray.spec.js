@@ -7,6 +7,13 @@ const { test, expect } = require('@playwright/test');
 const DATA = '/tests/e2e/.fixture/out/';
 const R1 = '1 - 1', R2 = '2 - 1';
 const url = (river, extra = '') => `/?${river ? 'river=' + encodeURIComponent(river) + '&' : ''}rivers=${encodeURIComponent(DATA)}${extra}`;
+// A map move of yours: the page counts only moves that come from your gestures, so hold a small
+// drag on the map around the move.
+async function userMove(page, act) {
+  const vp = page.viewportSize(), x = vp.width - 160, y = 160;
+  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 6, y + 6, { steps: 3 });
+  await act(); await page.waitForTimeout(150); await page.mouse.up();
+}
 
 test.beforeEach(async ({ page }) => {
   // Waiting for the document is enough: each test then waits for what it checks. The
@@ -30,14 +37,17 @@ const copied = async (page) => {
   return new URL(await page.evaluate(() => window.__copied[window.__copied.length - 1])).searchParams;
 };
 
-test('a river opens with its whole profile, summary and cross-section', async ({ page }) => {
+test('a river opens with its whole profile and summary', async ({ page }) => {
   await page.goto(url(R1));
   await expect(page.locator('#wgp-title')).toHaveText('Down River');
   await expect(sub(page)).toContainText('70 km, from');
   await expect(sub(page)).toContainText('at the mouth');
   await expect(page.locator('#wgp-prof path').first()).toBeVisible();
-  await expect(page.locator('#wgp-xs-title')).toContainText('from the source');
-  await expect(page.locator('#wgp-strip')).toBeHidden();                     // the phone's strip: not on a desktop
+  for (const gone of ['#wgp-xs', '#wgp-strip']) await expect(page.locator(gone)).toHaveCount(0);   // no cross-section
+  await expect(page.locator('#wgp-prof .wgp-reach').first()).toBeVisible();      // each TD reach: a red line along the bed,
+  await expect(page.locator('#wgp-prof .wgp-reach-tint').first()).toBeVisible(); // the ground under it tinted
+  await expect(page.locator('#wgp-legend')).not.toContainText('raw');     // the bed drawn smoothed; the raw data not shown
+  await expect(page.locator('#wgp .side')).toBeHidden();                     // its column: only for the lab's info
   // nothing of the lake and pour-point tools
   for (const gone of ['#wgp-view', '#wgp-level', '#wgp-outlets', '#wgp-review', '#wgp-plug'])
     await expect(page.locator(gone)).toHaveCount(0);
@@ -51,10 +61,15 @@ test('the river list: every river with its summary, search and sorts', async ({ 
   const down = rows.filter({ hasText: 'Down River' }).first();
   await expect(down).toContainText('70 km');
   await expect(down).toContainText('↓356 m');
-  await expect(down).toContainText('m/km');
-  await expect(down).toContainText('to the sea');
   await expect(down).toContainText('2 TDs');
-  await expect(rows.filter({ hasText: 'Tributary of the Down River' })).toContainText('ends inland');
+  await expect(down).not.toContainText('m/km');                      // the row: length, drop and TDs only;
+  await expect(down).not.toContainText('to the sea');                // the rest in its hover tip
+  await down.hover();
+  await expect(page.locator('#wgp-tt')).toContainText('m/km');
+  await expect(page.locator('#wgp-tt')).toContainText('at the sea (exorheic)');
+  await page.mouse.move(0, 0);
+  await rows.filter({ hasText: 'Tributary of the Down River' }).hover();
+  await expect(page.locator('#wgp-tt')).toContainText('ending inland (endorheic)');
   await page.locator('#wgp-rl-sort').selectOption('drop');
   await expect(rows.first()).toContainText('Down River');
   await page.locator('#wgp-rl-sort').selectOption('km');
@@ -84,7 +99,6 @@ test('the sea level: - / + by 10 (Shift: 1), never below today, a slider above t
   await sea.evaluate((el) => { el.value = 300; el.dispatchEvent(new Event('input')); });
   await expect(page.locator('#wgp-sea-v')).toContainText('+300 m');
   await expect(page.locator('#wgp-prof text').filter({ hasText: /^sea level 300 m asl/ })).toHaveCount(1);
-  await expect(page.locator('#wgp-xs text').filter({ hasText: /^sea level 300 m/ })).toHaveCount(1);
   expect(await page.evaluate(() => { const L = map.getLayers().getArray().find((l) => l instanceof ol.layer.WebGLTile); return !!L && L.getVisible(); })).toBe(true);   // raised: on
   const q = await copied(page);
   expect([q.get('river'), q.get('sea')]).toEqual([R1, '300']);
@@ -128,7 +142,11 @@ test('feet: the summary, the readout and the list in feet and miles', async ({ p
   await expect(sub(page)).toContainText(' mi, from ');
   await expect(sub(page)).toContainText(' ft at the source');
   await expect(page.locator('#wgp-sea-v')).toContainText('ft above today');
-  await expect(page.locator('#wgp-rl .row[data-i]').filter({ hasText: 'Down River' }).first()).toContainText('ft/mi');
+  const downFt = page.locator('#wgp-rl .row[data-i]').filter({ hasText: 'Down River' }).first();
+  await expect(downFt).toContainText(/\d mi · ↓[\d,]+ ft/);                    // length and drop in miles and feet
+  await downFt.hover();
+  await expect(page.locator('#wgp-tt')).toContainText('ft/mi');                  // the gradient: in the hover
+  await page.mouse.move(0, 0);
 });
 
 test('a river ending below sea level: the sea starts at its lowest point, dry', async ({ page }) => {
@@ -242,13 +260,32 @@ test('the profile shows the TD reach, the pour point and the relative elevation'
   await page.goto(url(R1));
   await expect(page.locator('#wgp-title')).toContainText('Down River');
   await expect(page.locator('#wgp-prof .wgp-pp')).toHaveCount(2);                 // two TDs
-  await expect(page.locator('#wgp-legend')).toContainText('Pour point');
-  await expect(page.locator('#wgp-legend')).toContainText('Land around the river (average)');
+  await expect(page.locator('#wgp-legend')).toContainText('Pour point (approx.)');
+  await expect(page.locator('#wgp-legend')).toContainText('Swath average elevation');
   await expect(page.locator('#wgp-prof path.wgp-land')).toHaveCount(1);
+  for (const it of await page.locator('#wgp-legend > span').all()) {                  // each legend item: a JS tooltip, no browser one
+    expect((await it.getAttribute('data-tip')) || '').not.toBe('');
+    expect(await it.getAttribute('title')).toBeNull();
+  }
+  await page.locator('#wgp-legend > span', { hasText: 'River bed' }).hover();
+  await expect(page.locator('#wgp-tt')).toContainText('never runs uphill');
   const pp = await page.locator('#wgp-prof .wgp-pp').first().boundingBox();
   await page.mouse.move(pp.x + pp.width / 2, pp.y - 30);
-  await expect(page.locator('#wgp-tip')).toContainText('Pour point of TD 1 - 1 - 3');
+  await expect(page.locator('#wgp-tip')).toContainText('Pour point (approx.) of TD 1 - 1 - 3');
   await expect(page.locator('#wgp-tip')).toContainText('Transverse segment');
+});
+
+test('the Notes tab: the data\'s quirks, in place of the profile; remembered like the others', async ({ page }) => {
+  await page.goto(url(R1));
+  await expect(page.locator('#wgp-prof path').first()).toBeVisible();
+  await expect(page.locator('#wgp-notes')).toBeHidden();
+  await page.locator('#wgp-tabs button[data-v=notes]').click();
+  await expect(page.locator('#wgp-notes')).toBeVisible();
+  await expect(page.locator('#wgp .body')).toBeHidden();
+  for (const t of ['HydroSHEDS', 'Narrow gorges', 'Swath average elevation', 'Pour points']) await expect(page.locator('#wgp-notes')).toContainText(t);
+  await page.reload();
+  await expect(page.locator('#wgp-notes')).toBeVisible();                       // the tab chosen is kept
+  await page.evaluate(() => localStorage.removeItem('wgp-tab'));
 });
 
 test('the zoom buttons and hint: 🔍+ halves the stretch, 🔍− doubles it, ⤢ the whole river', async ({ page }) => {
@@ -266,6 +303,22 @@ test('the zoom buttons and hint: 🔍+ halves the stretch, 🔍− doubles it, �
   await page.locator('#wgp-zin').click(); await page.locator('#wgp-zall').click();
   await expect(hint).toHaveText('Drag over the chart to zoom');
   expect(await page.locator('#wgp-prof rect[style*="zoom-in"]').count()).toBe(1);   // the zoom cursor
+});
+
+test('zooming or panning the map zooms the profile to the stretch of the river in view', async ({ page }) => {
+  await page.goto(url(R1));
+  await expect(page.locator('#wgp-prof path').first()).toBeVisible();
+  const x = async () => (await copied(page)).get('x');
+  const look = (fromKm, toKm) => page.evaluate(([fromKm, toKm, data]) => fetch(data + 'rivers/r_1_1.json').then((r) => r.json()).then((d) => {
+    const at = (km) => { const i = Math.min(d.lon.length - 1, Math.round(km * 1000 / d.station_m)); return ol.proj.fromLonLat([d.lon[i], d.lat[i]]); };
+    map.getView().fit(ol.extent.boundingExtent([at(fromKm), at(toKm)]),
+      { padding: [20, 20, document.getElementById('wgp').getBoundingClientRect().height + 20, 20], duration: 0 });
+  }), [fromKm, toKm, DATA]);
+  await expect.poll(() => page.evaluate(() => map.getView().getAnimating())).toBe(false);   // the page's own fit, done
+  await userMove(page, () => look(20, 30));                                   // you zoom the map in on km 20-30
+  await expect.poll(async () => (await x()).split(',').map(Number).map(Math.round)).toEqual([20, 30]);
+  await userMove(page, () => look(0, 999));                                   // and out to all of it
+  await expect(page.locator('#wgp-zall')).toBeDisabled();
 });
 
 test('↑ / ↓ move the sea by 10 (Shift: 1), also on the slider; not from a text box', async ({ page }) => {
@@ -324,7 +377,7 @@ test('the TD IDs label their reaches above the profile', async ({ page }) => {
   // label's middle, with Linux's fonts, it lands on a space)
   await L.first().dblclick({ position: { x: 2, y: 5 } });
   expect(await page.evaluate(() => window.getSelection().toString())).toMatch(/1|3/);
-  expect(await L.first().getAttribute('data-tip')).toMatch(/^TD 1 - 1 - 3: km \d+–\d+ from the source, pour point at km \d+$/);
+  expect(await L.first().getAttribute('data-tip')).toMatch(/^TD 1 - 1 - 3: km \d+–\d+ from the source, pour point at about km \d+$/);
 });
 
 test('the list starts longest first; "most watergaps" sorts by their number', async ({ page }) => {
@@ -332,7 +385,7 @@ test('the list starts longest first; "most watergaps" sorts by their number', as
   const rows = page.locator('#wgp-rl .row[data-i]');
   await expect(rows).toHaveCount(3);
   await expect(page.locator('#wgp-rl-sort')).toHaveValue('km');
-  await expect(page.locator('#wgp-rl-inview')).not.toBeChecked();
+  await expect(page.locator('#wgp-rl-region')).toHaveValue('');
   await expect(rows.first()).toContainText('Down River');                    // 70 km, the longest
   await page.locator('#wgp-rl-sort').selectOption('tds');
   await expect(rows.first()).toContainText('2 TDs');
@@ -340,19 +393,153 @@ test('the list starts longest first; "most watergaps" sorts by their number', as
 
 test('"In map view" lists only the rivers crossing the map, follows your panning, and can be undone', async ({ page }) => {
   await page.goto(url(null, '&list=1'));
-  const rows = page.locator('#wgp-rl .row[data-i]');
+  const rows = page.locator('#wgp-rl .row[data-i]'), area = page.locator('#wgp-rl-region');
   await expect(rows).toHaveCount(3);
-  await page.evaluate(() => { map.getView().setCenter(ol.proj.fromLonLat([6.7, 45.4])); map.getView().setZoom(9); });
-  await page.locator('#wgp-rl-inview').check();
+  await userMove(page, () => page.evaluate(() => { map.getView().setCenter(ol.proj.fromLonLat([6.7, 45.4])); map.getView().setZoom(9); }));
+  await page.locator('#wgp-rl-ivseg button[data-v]').click();
   await expect(rows).toHaveCount(3);
-  await page.evaluate(() => map.getView().setCenter(ol.proj.fromLonLat([100, 30])));   // far away
+  await userMove(page, () => page.evaluate(() => map.getView().setCenter(ol.proj.fromLonLat([100, 30]))));   // far away
   await expect(rows).toHaveCount(0);
   await expect(page.locator('#wgp-rl-n')).toHaveText('0 of 3');
   const more = page.locator('#wgp-rl [data-act=showall]');
   await expect(more).toContainText('3 more outside the map view');
   await more.click();
   await expect(rows).toHaveCount(3);
-  await expect(page.locator('#wgp-rl-inview')).not.toBeChecked();
+  await expect(area).toHaveValue('');
+});
+
+test('In map view: stepping through the list keeps it; only your own map moves refilter it', async ({ page }) => {
+  await page.goto(url(null, '&list=1'));
+  const rows = page.locator('#wgp-rl .row[data-i]'), area = page.locator('#wgp-rl-region');
+  await expect(rows).toHaveCount(3);
+  await userMove(page, () => page.evaluate(() => { map.getView().setCenter(ol.proj.fromLonLat([6.7, 45.4])); map.getView().setZoom(9); }));
+  await page.locator('#wgp-rl-ivseg button[data-v]').click();
+  await expect(rows).toHaveCount(3);
+  const names = await page.locator('#wgp-rl .row[data-i] .nm').allTextContents();
+  await rows.first().click();                                                    // the page zooms the map to it
+  await expect(page.locator('#wgp-rl .row.cur .nm')).toHaveText(names[0]);
+  await page.evaluate(() => map.getView().setZoom(14));                         // a late move of the page's, not yours
+  await page.waitForTimeout(400);
+  await expect(rows).toHaveCount(3);                                             // the list stays
+  await page.keyboard.press(']');
+  await expect(page.locator('#wgp-rl .row.cur .nm')).toHaveText(names[1]);
+  await page.keyboard.press('n');
+  await expect(page.locator('#wgp-rl .row.cur .nm')).toHaveText(names[2]);
+  await expect(rows).toHaveCount(3);
+  await userMove(page, () => page.evaluate(() => map.getView().setCenter(ol.proj.fromLonLat([100, 30]))));   // you move away
+  await expect(rows).toHaveCount(0);
+});
+
+test('the where switch: In map view | the area dropdown (Everywhere or an area) | ✎ for a region', async ({ page }) => {
+  await page.goto(url(null, '&list=1'));
+  const rows = page.locator('#wgp-rl .row[data-i]'), seg = page.locator('#wgp-rl-ivseg'), area = page.locator('#wgp-rl-region');
+  const vb = seg.locator('button[data-v="1"]');
+  await expect(rows).toHaveCount(3);
+  await expect(seg).toBeVisible();
+  await expect(seg.locator('button[data-v]')).toHaveCount(1);                          // two parts: the button and the dropdown
+  await expect(seg.locator('#wgp-rl-region')).toHaveCount(1);
+  await expect(area.locator('option:checked')).toHaveText('Everywhere (3)');
+  await expect(area).toHaveClass(/on/);
+  await userMove(page, () => page.evaluate(() => { map.getView().setCenter(ol.proj.fromLonLat([7.3, 45.5])); map.getView().setZoom(12); }));
+  await expect(vb).toHaveText('In map view (1)');
+  expect((await seg.boundingBox()).height).toBeGreaterThan(20);                 // not squeezed by the list below it
+  await vb.click();
+  await expect(rows).toHaveCount(1);
+  await expect(vb).toHaveClass(/on/);
+  await expect(area).not.toHaveClass(/on/);
+  await expect(area.locator('option:checked')).toHaveText('Area…');
+  await area.selectOption('');                                                   // Everywhere, from the dropdown
+  await expect(rows).toHaveCount(3);
+  await expect(vb).not.toHaveClass(/on/);
+  await expect(area).toHaveClass(/on/);
+  await area.selectOption(await area.locator('option[value^="c:"]').first().getAttribute('value'));   // a continent
+  await expect(area).toHaveClass(/on/);
+  await page.evaluate(() => localStorage.setItem('wgp-regions', JSON.stringify([{ name: 'Box', poly: [[7, 45], [8, 45], [8, 46], [7, 46], [7, 45]], bbox: [7, 45, 8, 46] }])));
+  await page.reload();
+  await area.selectOption('r:Box');
+  await expect(seg.locator('#wgp-rl-regedit')).toBeVisible();                     // a saved region: ✎ Edit is in the switch, after the dropdown
+  const [ab, eb] = [await area.boundingBox(), await seg.locator('#wgp-rl-regedit').boundingBox()];
+  expect(Math.abs(ab.y - eb.y)).toBeLessThan(4);
+  await seg.locator('#wgp-rl-regedit').click();                                  // ✎ opens the edit row, and keeps the region
+  await expect(page.locator('#wgp-rl-saverow')).toBeVisible();
+  await expect(page.locator('#wgp-rl-regname')).toHaveValue('Box');
+  await expect(area).toHaveValue('r:Box');
+  await expect(vb).not.toHaveClass(/on/);
+  await page.evaluate(() => localStorage.removeItem('wgp-regions'));
+});
+
+test('drawing a region: used and saved as "Region N" straight away; ✎ Edit renames, reshapes or deletes it', async ({ page }) => {
+  await page.goto(url(null, '&list=1'));
+  const rows = page.locator('#wgp-rl .row[data-i]'), area = page.locator('#wgp-rl-region'), row = page.locator('#wgp-rl-saverow');
+  await expect(rows).toHaveCount(3);
+  await page.evaluate(() => { map.getView().setCenter(ol.proj.fromLonLat([7.3, 45.5])); map.getView().setZoom(9); });
+  await area.selectOption('+draw');
+  const at = (lon, lat) => page.evaluate(([lon, lat]) => { const p = map.getPixelFromCoordinate(ol.proj.fromLonLat([lon, lat])), r = map.getViewport().getBoundingClientRect(); return [r.left + p[0], r.top + p[1]]; }, [lon, lat]);
+  const pts = [await at(7.1, 45.3), await at(7.6, 45.3), await at(7.6, 45.7)];
+  for (const [x, y] of pts) { await page.mouse.click(x, y); await page.waitForTimeout(120); }
+  const [x, y] = await at(7.1, 45.7); await page.mouse.dblclick(x, y);
+  await expect(area).toHaveValue('r:Region 1');                                  // used straight away
+  await expect(row).toBeVisible();
+  await expect(row).toContainText('Saved as “Region 1”');
+  await expect(page.locator('#wgp-rl-regname')).toBeFocused();
+  await page.keyboard.type('Upper Down');                                        // the name is selected: typing replaces it
+  await page.keyboard.press('Enter');
+  await expect(area).toHaveValue('r:Upper Down');
+  await expect(row).toBeHidden();
+  await expect(area.locator('option[value="r:Region 1"]')).toHaveCount(0);       // renamed, not copied
+  await area.selectOption('+draw');
+  for (const [x, y] of pts) { await page.mouse.click(x, y); await page.waitForTimeout(120); }
+  await page.mouse.dblclick(x, y);
+  await expect(area).toHaveValue('r:Region 1');                                  // the next free number
+  await page.locator('#wgp-rl-regcancel').click();                               // Done: keeps the name
+  await expect(row).toBeHidden();
+  await expect(area).toHaveValue('r:Region 1');
+  // ✎ Edit: rename, reshape, delete (and undo)
+  await page.locator('#wgp-rl-regedit').click();
+  await expect(row).toBeVisible();
+  await expect(page.locator('#wgp-rl-regname')).toHaveValue('Region 1');
+  await page.locator('#wgp-rl-regshape').click();
+  await expect(page.locator('#wgp-rl-shapehint')).toBeVisible();
+  const poly = () => page.evaluate(() => JSON.parse(localStorage.getItem('wgp-regions')).find((g) => g.name === 'Region 1').poly);
+  const before = await poly();
+  await expect.poll(() => page.evaluate(() => map.getView().getAnimating())).toBe(false);   // the zoom to the region, done
+  const [cx, cy] = await at(before[1][0], before[1][1]);                         // drag a corner (where it is now)
+  await page.mouse.move(cx - 3, cy - 3); await page.mouse.move(cx, cy); await page.waitForTimeout(100); await page.mouse.down(); await page.mouse.move(cx + 40, cy + 30, { steps: 5 }); await page.mouse.up();
+  await expect.poll(async () => JSON.stringify(await poly())).not.toBe(JSON.stringify(before));
+  await page.locator('#wgp-rl-regdel').click();
+  await expect(area).toHaveValue('');
+  await expect(area.locator('option[value="r:Region 1"]')).toHaveCount(0);
+  await expect(page.locator('#wgp-toast')).toContainText('Deleted the region “Region 1”');
+  await page.locator('#wgp-toast .act').click();                                 // Undo
+  await expect(area).toHaveValue('r:Region 1');
+  expect(JSON.stringify(await poly())).not.toBe(JSON.stringify(before));         // with its new shape
+  await page.evaluate(() => localStorage.removeItem('wgp-regions'));
+});
+
+test('choosing a region or a continent zooms the map to it', async ({ page }) => {
+  await page.goto(url(null, '&list=1'));
+  await page.evaluate(() => localStorage.setItem('wgp-regions', JSON.stringify([{ name: 'Box', poly: [[20, 10], [22, 10], [22, 12], [20, 12], [20, 10]], bbox: [20, 10, 22, 12] }])));
+  await page.reload();
+  const area = page.locator('#wgp-rl-region');
+  await expect(page.locator('#wgp-rl .row[data-i]').first()).toBeVisible();
+  const view = () => page.evaluate(() => ol.proj.transformExtent(map.getView().calculateExtent(map.getSize()), 'EPSG:3857', 'EPSG:4326'));
+  const settled = () => expect.poll(() => page.evaluate(() => map.getView().getAnimating())).toBe(false);
+  await area.selectOption('r:Box'); await settled();
+  let v = await view();
+  expect(v[0]).toBeLessThan(20); expect(v[2]).toBeGreaterThan(22);              // the box in view, and not much more
+  expect(v[1]).toBeLessThan(10); expect(v[3]).toBeGreaterThan(12);
+  expect(v[2] - v[0]).toBeLessThan(15);
+  const cont = await area.locator('option[value^="c:"]').first().getAttribute('value');
+  await area.selectOption(cont); await settled();                               // a continent: its rivers' extent
+  v = await view();
+  const bb = await page.evaluate(() => fetch(new URLSearchParams(location.search).get('rivers') + 'rivers.json').then((r) => r.json()));
+  const rs = (bb.rivers || bb).filter((r) => r.bb || r.lon != null);
+  for (const r of rs) {
+    const b = r.bb || [r.lon, r.lat, r.lon, r.lat];
+    expect(b[0]).toBeGreaterThanOrEqual(v[0] - 0.01); expect(b[2]).toBeLessThanOrEqual(v[2] + 0.01);
+  }
+  expect(v[2] - v[0]).toBeLessThan(20);                                          // zoomed in on them, not the world
+  await page.evaluate(() => localStorage.removeItem('wgp-regions'));
 });
 
 test('zoomed far out only the pour points are drawn; the other layers download afterwards in the background', async ({ page }) => {
@@ -450,9 +637,9 @@ test('← / → step from pour point to pour point; in the lab view the discover
   await expect(page.locator('circle.wgp-pp')).toHaveCount(2);
   await page.keyboard.press('ArrowRight');                  // from the middle (~35 km): TD 6's, ~44 km
   await expect(page.locator('circle.wgp-pp.on')).toHaveCount(1);
-  await expect(page.locator('#wgp-tip')).toContainText('Pour point of TD 1 - 1 - 6');
+  await expect(page.locator('#wgp-tip')).toContainText('Pour point (approx.) of TD 1 - 1 - 6');
   await page.keyboard.press('ArrowLeft');
-  await expect(page.locator('#wgp-tip')).toContainText('Pour point of TD 1 - 1 - 3');
+  await expect(page.locator('#wgp-tip')).toContainText('Pour point (approx.) of TD 1 - 1 - 3');
   await page.keyboard.press('ArrowLeft');
   await expect(page.locator('#wgp-toast')).toContainText('No pour point farther upstream');
   // the sea level keeps ↑ / ↓; ← / → don't move it
@@ -501,7 +688,7 @@ test('lab view: click the profile to plug the river there; L hides and shows it 
   expect(await lakeShown()).toBe(true);
 });
 
-test('lab view: water above the river on the profile, the cross-section and the map; off without the lab', async ({ page }) => {
+test('lab view: water above the river on the profile and the map; off without the lab', async ({ page }) => {
   await page.goto(labUrl(R1));
   await expect(page.locator('#wgp-prof path').first()).toBeVisible();
   await expect(page.locator('#wgp-rise-row')).toHaveCount(0);
